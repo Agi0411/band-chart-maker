@@ -1,0 +1,8 @@
+{
+  "name": "band-chart-maker",
+  "version": "1.0.0",
+  "description": "團譜製作網頁版 — 支援固定樣板、手寫注記、段落標籤、休止符、16種切分音、拍號、反覆記號與1/2房、轉調與樂器標記",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

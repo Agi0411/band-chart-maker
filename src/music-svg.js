@@ -1,0 +1,488 @@
+(function (global) {
+  const BandChart = (global.BandChart = global.BandChart || {});
+
+  /**
+   * Standard musical rests rendered in crisp inline SVG.
+   * ViewBox: 0 0 36 40
+   */
+  function renderRestSVG(restId, color = '#111827') {
+    switch (restId) {
+      case 'whole':
+        // Whole rest hangs below a reference line
+        return `<svg viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg" aria-label="全休止符">
+          <line x1="5" y1="15" x2="31" y2="15" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/>
+          <rect x="10" y="15" width="16" height="6.5" rx="0.5" fill="${color}"/>
+        </svg>`;
+      case 'half':
+        // Half rest sits on top of a reference line
+        return `<svg viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg" aria-label="二分休止符">
+          <rect x="10" y="16.5" width="16" height="6.5" rx="0.5" fill="${color}"/>
+          <line x1="5" y1="23" x2="31" y2="23" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>`;
+      case 'quarter':
+        return `<svg viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg" aria-label="四分休止符">
+          <path d="M15.8 6.5 L22.2 13.8 C22.5 14.2 22.3 14.8 21.8 15.2 L16.8 18.8 L22.4 24.5 C22.8 25 22.4 25.8 21.6 25.6 C18.8 24.8 16.3 25.8 16 28.2 C15.7 30.3 17.5 32.3 20 33.4 C15.2 32.6 12.6 29.2 13.4 25.7 C14 23.2 16.3 22 18.7 22.6 L13.5 17.2 C13.1 16.7 13.2 16 13.8 15.6 L18.6 12 L14.4 7.3 Z" fill="${color}"/>
+        </svg>`;
+      case 'eighth':
+        return `<svg viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg" aria-label="八分休止符">
+          <circle cx="14.5" cy="14" r="2.7" fill="${color}"/>
+          <path d="M14.5 15.6 C17.5 16.2 20.5 14.6 22.5 11.4 L16.2 31.5" fill="none" stroke="${color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>`;
+      case 'sixteenth':
+        return `<svg viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg" aria-label="十六分休止符">
+          <circle cx="14.5" cy="11.5" r="2.5" fill="${color}"/>
+          <circle cx="12.7" cy="19.5" r="2.5" fill="${color}"/>
+          <path d="M14.5 13 C17.8 13.5 20.6 12 22.8 9 L16 32.5" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+          <path d="M12.7 21 C16 21.5 18.8 20 20.7 17.4" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+        </svg>`;
+      case 'thirtysecond':
+        return `<svg viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg" aria-label="三十二分休止符">
+          <circle cx="15" cy="8.8" r="2.2" fill="${color}"/>
+          <circle cx="13.2" cy="15.8" r="2.2" fill="${color}"/>
+          <circle cx="11.4" cy="22.8" r="2.2" fill="${color}"/>
+          <path d="M15 10.1 C18.2 10.6 20.8 9.2 23 6.5 L15.5 34" fill="none" stroke="${color}" stroke-width="1.85" stroke-linecap="round"/>
+          <path d="M13.2 17.1 C16.4 17.6 19 16.2 20.9 13.8" fill="none" stroke="${color}" stroke-width="1.85" stroke-linecap="round"/>
+          <path d="M11.4 24.1 C14.6 24.6 17.2 23.2 19 20.8" fill="none" stroke="${color}" stroke-width="1.85" stroke-linecap="round"/>
+        </svg>`;
+      default:
+        return renderRestSVG('quarter', color);
+    }
+  }
+
+  /**
+   * Compact, bold stem-and-beam rhythm primitives (no noteheads, straight stub flags)
+   * ViewBox width = 48 so rendered at ~27px fits cleanly inside a 29.75px beat column.
+   */
+  const SLOT_X = [8, 18.5, 29, 39.5];
+  const STEM_TOP = 6;
+  const STEM_BOTTOM = 30;
+  const STEM_W = 2.9;
+  const BEAM_H = 3.8;
+  const BEAM2_OFFSET = 5.8;
+
+  function getPatternNoteSlots(patternId) {
+    if (!patternId || patternId === '0') return [];
+    return patternId
+      .split('')
+      .map((c) => Number(c) - 1)
+      .filter((n) => n >= 0 && n <= 3);
+  }
+
+  /**
+   * Parses Jianpu shorthand like "1", "#4", "b7", "5'", "5+", "^5", "6.", ".6", "2''", "0", "-"
+   */
+  function parseJianpuToken(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return null;
+
+    let accidental = '';
+    if (s.startsWith('#') || s.startsWith('♯')) {
+      accidental = '#';
+      s = s.slice(1);
+    } else if (s.startsWith('b') || s.startsWith('♭')) {
+      accidental = 'b';
+      s = s.slice(1);
+    }
+
+    let octave = 0;
+    // Prefix high/low markers
+    while (s.startsWith('^') || s.startsWith("'")) {
+      octave += 1;
+      s = s.slice(1);
+    }
+    while (s.startsWith('.') || s.startsWith(',') || s.startsWith('_')) {
+      octave -= 1;
+      s = s.slice(1);
+    }
+    // Suffix high/low markers
+    while (s.endsWith("'") || s.endsWith('+') || s.endsWith('^')) {
+      octave += 1;
+      s = s.slice(0, -1);
+    }
+    while (s.endsWith('.') || s.endsWith('_') || s.endsWith(',')) {
+      octave -= 1;
+      s = s.slice(0, -1);
+    }
+
+    const digit = s.trim();
+    if (!digit) return null;
+    return { accidental, digit, octave: Math.max(-2, Math.min(2, octave)) };
+  }
+
+  function renderJianpuGlyphSVG(rawToken, cx, digitBaselineY, color = '#111827', fontSize = 13) {
+    const parsed = parseJianpuToken(rawToken);
+    if (!parsed) return '';
+
+    let out = '';
+    if (parsed.accidental) {
+      const acc = parsed.accidental === '#' ? '#' : 'b';
+      out += `<text x="${cx - fontSize * 0.42}" y="${digitBaselineY - fontSize * 0.4}" text-anchor="middle" font-size="${Math.round(fontSize * 0.62)}" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif" fill="${color}">${acc}</text>`;
+    }
+
+    out += `<text x="${cx}" y="${digitBaselineY}" text-anchor="middle" font-size="${fontSize}" font-weight="800" font-family="'Noto Sans TC', ui-sans-serif, system-ui, sans-serif" fill="${color}">${parsed.digit}</text>`;
+
+    // High octave dots above digit
+    if (parsed.octave > 0) {
+      for (let i = 0; i < parsed.octave; i++) {
+        const dy = digitBaselineY - fontSize * 0.88 - i * 3.6;
+        out += `<circle cx="${cx}" cy="${dy}" r="1.45" fill="${color}"/>`;
+      }
+    }
+
+    // Low octave dots below digit
+    if (parsed.octave < 0) {
+      for (let i = 0; i < Math.abs(parsed.octave); i++) {
+        const dy = digitBaselineY + 3.4 + i * 3.6;
+        out += `<circle cx="${cx}" cy="${dy}" r="1.45" fill="${color}"/>`;
+      }
+    }
+
+    return out;
+  }
+
+  function renderStandaloneJianpuSVG(rawToken, color = '#111827') {
+    return `<svg viewBox="0 0 28 34" xmlns="http://www.w3.org/2000/svg" aria-label="簡譜 ${rawToken}">
+      ${renderJianpuGlyphSVG(rawToken, 14, 22, color, 16)}
+    </svg>`;
+  }
+
+  function svgStem(x, color) {
+    return `<line x1="${x}" y1="${STEM_BOTTOM}" x2="${x}" y2="${STEM_TOP}" stroke="${color}" stroke-width="${STEM_W}" stroke-linecap="butt"/>`;
+  }
+
+  function svgDot(x, color) {
+    return `<circle cx="${x + 5.6}" cy="${STEM_BOTTOM - 4.5}" r="2.2" fill="${color}"/>`;
+  }
+
+  function svgBeam(x1, x2, level, color) {
+    const half = STEM_W / 2;
+    const bx1 = x1 - half;
+    const bx2 = x2 + half;
+    const y = level === 1 ? STEM_TOP : STEM_TOP + BEAM2_OFFSET;
+    return `<rect x="${bx1}" y="${y}" width="${bx2 - bx1}" height="${BEAM_H}" fill="${color}"/>`;
+  }
+
+  function svgBeamStub(x, dir, level, color) {
+    const half = STEM_W / 2;
+    const len = 6.8;
+    const y = level === 1 ? STEM_TOP : STEM_TOP + BEAM2_OFFSET;
+    const startX = dir === 'right' ? x - half : x - len + half;
+    return `<rect x="${startX}" y="${y}" width="${len}" height="${BEAM_H}" fill="${color}"/>`;
+  }
+
+  /**
+   * Straight stub flags (no curved hooks) per user request:
+   * count = 1 (eighth note) or 2 (sixteenth note)
+   */
+  function svgStraightFlag(x, count, color, dir = 'right') {
+    let out = svgBeamStub(x, dir, 1, color);
+    if (count >= 2) {
+      out += svgBeamStub(x, dir, 2, color);
+    }
+    return out;
+  }
+
+  function svgInlineRest(kind, x, color, dotted = false) {
+    if (kind === 'quarter') {
+      return `<path d="M${x - 2.3} 6 L${x + 3.8} 13 L${x - 1.1} 17.3 L${x + 4.1} 22.9 C${x + 1.1} 22, ${x - 1.6} 23.3, ${x - 1.6} 25.6 C${x - 1.6} 27.7, ${x + 0.4} 29.3, ${x + 2.7} 30.2 C${x - 1.9} 29.4, ${x - 3.9} 26, ${x - 3.1} 23.1 C${x - 2.6} 21, ${x - 0.3} 20.1, ${x + 1.5} 20.5 L${x - 3.4} 15.5 L${x + 1} 11.5 L${x - 2.8} 7.2 Z" fill="${color}"/>`;
+    }
+    if (kind === 'eighth') {
+      let res = `<circle cx="${x - 2.5}" cy="15.5" r="2.3" fill="${color}"/>
+        <path d="M${x - 2.5} 16.8 C${x + 0.2} 17.3, ${x + 2.7} 15.9, ${x + 4.2} 13.2 L${x - 0.9} 30" fill="none" stroke="${color}" stroke-width="2.1" stroke-linecap="round"/>`;
+      if (dotted) {
+        res += `<circle cx="${x + 5.8}" cy="18" r="1.8" fill="${color}"/>`;
+      }
+      return res;
+    }
+    if (kind === 'sixteenth') {
+      return `<circle cx="${x - 1.7}" cy="12.5" r="2.0" fill="${color}"/>
+        <circle cx="${x - 3.2}" cy="19.5" r="2.0" fill="${color}"/>
+        <path d="M${x - 1.7} 13.8 C${x + 1} 14.3, ${x + 3.2} 13, ${x + 4.7} 10.6 L${x - 0.7} 30.5" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+        <path d="M${x - 3.2} 20.8 C${x - 0.6} 21.3, ${x + 1.6} 20, ${x + 3.1} 17.7" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`;
+    }
+    return '';
+  }
+
+  /**
+   * Renders one of the 16 basic sixteenth-note patterns:
+   * - '1': quarter note (single bold vertical stem, no flag)
+   * - '2': 16th rest + dotted 8th note (straight stub + dot)
+   * - No curved flags (straight short beam stubs)
+   * - Compact width (48px viewBox) to fit inside 1 beat cell
+   * - Optional Jianpu scale notes aligned under active note stems
+   */
+  function renderSixteenthPatternSVG(patternId, options = {}) {
+    const color = options.color || '#111827';
+    const style = options.notationStyle || 'sustained';
+    const showNumbers = Boolean(options.showNumbers);
+    const scales = Array.isArray(options.scales) ? options.scales : [];
+    const hasScales = scales.some((s) => String(s || '').trim() !== '');
+
+    const vbHeight = hasScales ? (showNumbers ? 63 : 52) : showNumbers ? 48 : 36;
+    let body = '';
+
+    const note = (slot) => svgStem(SLOT_X[slot], color);
+
+    if (patternId === '0') {
+      body = svgInlineRest('quarter', 24, color);
+    } else if (style === 'grid') {
+      const active = new Set(getPatternNoteSlots(patternId));
+      if (patternId === '1') {
+        // 正拍1: 四分音符
+        body = note(0);
+      } else if (patternId === '2') {
+        // 切分音2: 16分休止 + 附點8分音符
+        body = svgInlineRest('sixteenth', SLOT_X[0], color) + note(1) + svgStraightFlag(SLOT_X[1], 1, color, 'right') + svgDot(SLOT_X[1], color);
+      } else if (patternId === '1234') {
+        body = note(0) + note(1) + note(2) + note(3) + svgBeam(SLOT_X[0], SLOT_X[3], 1, color) + svgBeam(SLOT_X[0], SLOT_X[3], 2, color);
+      } else if (patternId === '123') {
+        body = note(0) + note(1) + note(2) + svgBeam(SLOT_X[0], SLOT_X[2], 1, color) + svgBeam(SLOT_X[0], SLOT_X[2], 2, color) + svgInlineRest('sixteenth', SLOT_X[3], color);
+      } else if (patternId === '234') {
+        body = svgInlineRest('sixteenth', SLOT_X[0], color) + note(1) + note(2) + note(3) + svgBeam(SLOT_X[1], SLOT_X[3], 1, color) + svgBeam(SLOT_X[1], SLOT_X[3], 2, color);
+      } else if (patternId === '3') {
+        body = svgInlineRest('eighth', (SLOT_X[0] + SLOT_X[1]) / 2, color) + note(2) + svgStraightFlag(SLOT_X[2], 2, color, 'right') + svgInlineRest('sixteenth', SLOT_X[3], color);
+      } else if (patternId === '4') {
+        body = svgInlineRest('eighth', (SLOT_X[0] + SLOT_X[1]) / 2, color) + svgInlineRest('sixteenth', SLOT_X[2], color) + note(3) + svgStraightFlag(SLOT_X[3], 2, color, 'left');
+      } else {
+        if (active.has(0) && active.has(1)) {
+          body += note(0) + note(1) + svgBeam(SLOT_X[0], SLOT_X[1], 1, color) + svgBeam(SLOT_X[0], SLOT_X[1], 2, color);
+        } else if (active.has(0)) {
+          body += note(0) + svgStraightFlag(SLOT_X[0], 2, color, 'right') + svgInlineRest('sixteenth', SLOT_X[1], color);
+        } else if (active.has(1)) {
+          body += svgInlineRest('sixteenth', SLOT_X[0], color) + note(1) + svgStraightFlag(SLOT_X[1], 2, color, 'right');
+        } else {
+          body += svgInlineRest('eighth', (SLOT_X[0] + SLOT_X[1]) / 2, color);
+        }
+
+        if (active.has(2) && active.has(3)) {
+          body += note(2) + note(3) + svgBeam(SLOT_X[2], SLOT_X[3], 1, color) + svgBeam(SLOT_X[2], SLOT_X[3], 2, color);
+        } else if (active.has(2)) {
+          body += note(2) + svgStraightFlag(SLOT_X[2], 2, color, 'right') + svgInlineRest('sixteenth', SLOT_X[3], color);
+        } else if (active.has(3)) {
+          body += svgInlineRest('sixteenth', SLOT_X[2], color) + note(3) + svgStraightFlag(SLOT_X[3], 2, color, 'left');
+        } else {
+          body += svgInlineRest('eighth', (SLOT_X[2] + SLOT_X[3]) / 2, color);
+        }
+      }
+    } else {
+      // 'sustained' (standard band rhythmic notation with straight stubs)
+      switch (patternId) {
+        case '1':
+          // 正拍1: 四分音符 (clean single bold stem)
+          body = note(0);
+          break;
+        case '2':
+          // 切分音2: 16分休止符 + 8分附點音符
+          body = svgInlineRest('sixteenth', SLOT_X[0], color) + note(1) + svgStraightFlag(SLOT_X[1], 1, color, 'right') + svgDot(SLOT_X[1], color);
+          break;
+        case '3':
+          // 8分休止符 + 8分音符 (straight stub)
+          body = svgInlineRest('eighth', (SLOT_X[0] + SLOT_X[1]) / 2, color) + note(2) + svgStraightFlag(SLOT_X[2], 1, color, 'right');
+          break;
+        case '4':
+          // 附點8分休止符 + 16分音符 (2 straight stubs left)
+          body = svgInlineRest('eighth', (SLOT_X[0] + SLOT_X[1]) / 2, color, true) + note(3) + svgStraightFlag(SLOT_X[3], 2, color, 'left');
+          break;
+        case '12':
+          body = note(0) + note(1) + svgBeam(SLOT_X[0], SLOT_X[1], 1, color) + svgBeam(SLOT_X[0], SLOT_X[1], 2, color) + svgInlineRest('eighth', (SLOT_X[2] + SLOT_X[3]) / 2, color);
+          break;
+        case '13':
+          body = note(0) + note(2) + svgBeam(SLOT_X[0], SLOT_X[2], 1, color);
+          break;
+        case '14':
+          body = note(0) + svgDot(SLOT_X[0], color) + note(3) + svgBeam(SLOT_X[0], SLOT_X[3], 1, color) + svgBeamStub(SLOT_X[3], 'left', 2, color);
+          break;
+        case '23':
+          body = svgInlineRest('sixteenth', SLOT_X[0], color) + note(1) + note(2) + svgBeam(SLOT_X[1], SLOT_X[2], 1, color) + svgBeamStub(SLOT_X[1], 'right', 2, color);
+          break;
+        case '24':
+          body = svgInlineRest('sixteenth', SLOT_X[0], color) + note(1) + note(3) + svgBeam(SLOT_X[1], SLOT_X[3], 1, color) + svgBeamStub(SLOT_X[3], 'left', 2, color);
+          break;
+        case '34':
+          body = svgInlineRest('eighth', (SLOT_X[0] + SLOT_X[1]) / 2, color) + note(2) + note(3) + svgBeam(SLOT_X[2], SLOT_X[3], 1, color) + svgBeam(SLOT_X[2], SLOT_X[3], 2, color);
+          break;
+        case '123':
+          body = note(0) + note(1) + note(2) + svgBeam(SLOT_X[0], SLOT_X[2], 1, color) + svgBeam(SLOT_X[0], SLOT_X[1], 2, color);
+          break;
+        case '124':
+          body = note(0) + note(1) + note(3) + svgBeam(SLOT_X[0], SLOT_X[3], 1, color) + svgBeamStub(SLOT_X[0], 'right', 2, color) + svgBeamStub(SLOT_X[3], 'left', 2, color);
+          break;
+        case '134':
+          body = note(0) + note(2) + note(3) + svgBeam(SLOT_X[0], SLOT_X[3], 1, color) + svgBeam(SLOT_X[2], SLOT_X[3], 2, color);
+          break;
+        case '234':
+          body = svgInlineRest('sixteenth', SLOT_X[0], color) + note(1) + note(2) + note(3) + svgBeam(SLOT_X[1], SLOT_X[3], 1, color) + svgBeam(SLOT_X[1], SLOT_X[3], 2, color);
+          break;
+        case '1234':
+          body = note(0) + note(1) + note(2) + note(3) + svgBeam(SLOT_X[0], SLOT_X[3], 1, color) + svgBeam(SLOT_X[0], SLOT_X[3], 2, color);
+          break;
+        default:
+          body = svgInlineRest('quarter', 24, color);
+      }
+    }
+
+    let scalesLayer = '';
+    if (hasScales) {
+      const slots = getPatternNoteSlots(patternId);
+      const scaleColor = options.scaleColor || '#1d4ed8';
+      slots.forEach((slotIdx, i) => {
+        const token = scales[i];
+        if (token && String(token).trim()) {
+          scalesLayer += renderJianpuGlyphSVG(token, SLOT_X[slotIdx], 45, scaleColor, 11);
+        }
+      });
+    }
+
+    let numberRow = '';
+    if (showNumbers) {
+      const numY = hasScales ? 59 : 44;
+      if (patternId === '0') {
+        numberRow = `<text x="24" y="${numY}" text-anchor="middle" font-size="10" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="${color}" opacity="0.78">0</text>`;
+      } else {
+        const slots = getPatternNoteSlots(patternId);
+        numberRow = slots
+          .map(
+            (slotIdx) =>
+              `<text x="${SLOT_X[slotIdx]}" y="${numY}" text-anchor="middle" font-size="10" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="${color}" opacity="0.78">${slotIdx + 1}</text>`
+          )
+          .join('');
+      }
+    }
+
+    return `<svg viewBox="0 0 48 ${vbHeight}" xmlns="http://www.w3.org/2000/svg" aria-label="16分切分音 ${patternId}">
+      ${body}
+      ${scalesLayer}
+      ${numberRow}
+    </svg>`;
+  }
+
+  function formatJianpuToken(accidental, digit, octave) {
+    const oct = Math.max(-2, Math.min(2, octave));
+    const octSuffix = oct > 0 ? "'".repeat(oct) : oct < 0 ? '.'.repeat(Math.abs(oct)) : '';
+    return `${accidental || ''}${digit}${octSuffix}`;
+  }
+
+  function stepJianpuToken(rawToken, deltaSteps, octaveJump = false) {
+    const parsed = parseJianpuToken(rawToken);
+    if (!parsed || !/^[1-7]$/.test(parsed.digit)) {
+      return deltaSteps >= 0 ? '1' : '7.';
+    }
+    if (octaveJump) {
+      return formatJianpuToken(parsed.accidental, parsed.digit, parsed.octave + (deltaSteps > 0 ? 1 : -1));
+    }
+    let degIdx = Number(parsed.digit) - 1 + deltaSteps;
+    let oct = parsed.octave;
+    while (degIdx < 0) {
+      degIdx += 7;
+      oct -= 1;
+    }
+    while (degIdx >= 7) {
+      degIdx -= 7;
+      oct += 1;
+    }
+    return formatJianpuToken(parsed.accidental, String(degIdx + 1), oct);
+  }
+
+  function renderSkipBarSVG(spanBars = 1, color = '#111827') {
+    const w = Math.max(1, Number(spanBars) || 1) * BandChart.GRID.barWidth;
+    const h = BandChart.GRID.rowHeight;
+    return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg" aria-label="刪除小節">
+      <line x1="6" y1="6" x2="${w - 6}" y2="${h - 6}" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>
+      <line x1="${w - 6}" y1="6" x2="6" y2="${h - 6}" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>
+    </svg>`;
+  }
+
+  /**
+   * Renders repeat barlines / navigation signs.
+   */
+  function renderRepeatSignSVG(signId, color = '#111827') {
+    switch (signId) {
+      case 'repeat-start':
+        return `<svg viewBox="0 0 28 78" xmlns="http://www.w3.org/2000/svg">
+          <rect x="4" y="0" width="4.5" height="78" fill="${color}"/>
+          <line x1="12" y1="0" x2="12" y2="78" stroke="${color}" stroke-width="1.8"/>
+          <circle cx="19" cy="29" r="2.8" fill="${color}"/>
+          <circle cx="19" cy="49" r="2.8" fill="${color}"/>
+        </svg>`;
+      case 'repeat-end':
+        return `<svg viewBox="0 0 28 78" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="9" cy="29" r="2.8" fill="${color}"/>
+          <circle cx="9" cy="49" r="2.8" fill="${color}"/>
+          <line x1="16" y1="0" x2="16" y2="78" stroke="${color}" stroke-width="1.8"/>
+          <rect x="19.5" y="0" width="4.5" height="78" fill="${color}"/>
+        </svg>`;
+      case 'repeat-both':
+        return `<svg viewBox="0 0 36 78" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="6.5" cy="29" r="2.5" fill="${color}"/>
+          <circle cx="6.5" cy="49" r="2.5" fill="${color}"/>
+          <line x1="12.5" y1="0" x2="12.5" y2="78" stroke="${color}" stroke-width="1.5"/>
+          <rect x="15.8" y="0" width="4.4" height="78" fill="${color}"/>
+          <line x1="23.5" y1="0" x2="23.5" y2="78" stroke="${color}" stroke-width="1.5"/>
+          <circle cx="29.5" cy="29" r="2.5" fill="${color}"/>
+          <circle cx="29.5" cy="49" r="2.5" fill="${color}"/>
+        </svg>`;
+      case 'double-bar':
+        return `<svg viewBox="0 0 18 78" xmlns="http://www.w3.org/2000/svg">
+          <line x1="6.5" y1="0" x2="6.5" y2="78" stroke="${color}" stroke-width="1.8"/>
+          <line x1="11.5" y1="0" x2="11.5" y2="78" stroke="${color}" stroke-width="1.8"/>
+        </svg>`;
+      case 'final-bar':
+        return `<svg viewBox="0 0 20 78" xmlns="http://www.w3.org/2000/svg">
+          <line x1="6" y1="0" x2="6" y2="78" stroke="${color}" stroke-width="1.8"/>
+          <rect x="10.5" y="0" width="5" height="78" fill="${color}"/>
+        </svg>`;
+      case 'segno':
+        return `<svg viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+          <path d="M23 9 C20 6, 13 7, 13 11.5 C13 15.5, 23 18.5, 23 23.5 C23 28.5, 15.5 29.5, 12.5 26" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="23.5" cy="9.5" r="2" fill="${color}"/>
+          <circle cx="12.5" cy="25.5" r="2" fill="${color}"/>
+          <line x1="9" y1="27" x2="27" y2="8" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="10.5" cy="17.5" r="1.8" fill="${color}"/>
+          <circle cx="25.5" cy="17.5" r="1.8" fill="${color}"/>
+        </svg>`;
+      case 'coda':
+        return `<svg viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
+          <ellipse cx="18" cy="18" rx="8.5" ry="10.5" fill="none" stroke="${color}" stroke-width="2.4"/>
+          <line x1="18" y1="4" x2="18" y2="32" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+          <line x1="6" y1="18" x2="30" y2="18" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+        </svg>`;
+      default:
+        return '';
+    }
+  }
+
+  function renderTempoFeelSVG(feel, color = '#111827') {
+    const label = feel === 'half' ? '× 1/2' : '× 2';
+    return `<svg viewBox="0 0 64 24" width="64" height="24" xmlns="http://www.w3.org/2000/svg">
+      <ellipse cx="9.5" cy="17.5" rx="4.6" ry="3.4" transform="rotate(-20 9.5 17.5)" fill="${color}"/>
+      <rect x="12.5" y="3" width="2" height="14" fill="${color}"/>
+      <text x="19" y="16.5" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="800" fill="${color}">${label}</text>
+    </svg>`;
+  }
+
+  function renderHairpinSVG(dir, width = 104, color = '#111827') {
+    const w = Math.max(36, Math.round(width));
+    if (dir === 'decresc') {
+      return `<svg viewBox="0 0 ${w} 18" width="${w}" height="18" xmlns="http://www.w3.org/2000/svg">
+        <polyline points="2,3 ${w - 2},9 2,15" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`;
+    }
+    return `<svg viewBox="0 0 ${w} 18" width="${w}" height="18" xmlns="http://www.w3.org/2000/svg">
+      <polyline points="${w - 2},3 2,9 ${w - 2},15" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+  }
+
+  BandChart.SVG = {
+    renderRestSVG,
+    renderSixteenthPatternSVG,
+    renderRepeatSignSVG,
+    renderStandaloneJianpuSVG,
+    renderSkipBarSVG,
+    renderTempoFeelSVG,
+    renderHairpinSVG,
+    getPatternNoteSlots,
+    parseJianpuToken,
+    stepJianpuToken,
+    SIXTEENTH_SLOT_X: SLOT_X,
+  };
+})(window);

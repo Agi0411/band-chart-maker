@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="團譜製作器" />
+  <title>團譜製作器 | Band Chart Maker</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell no-print">
+    <!-- Top Application Bar -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <span class="brand-icon" aria-hidden="true">🎼</span>
+        <div class="brand-text">
+          <h1>團譜製作器</h1>
+          <span class="brand-sub">Band Chart Maker</span>
+        </div>
+      </div>
+
+      <div class="topbar-song-meta">
+        <label class="meta-field meta-title">
+          <span>歌名</span>
+          <input id="top-title" type="text" placeholder="輸入歌曲名稱..." />
+        </label>
+        <label class="meta-field meta-key">
+          <span>調性 Key</span>
+          <select id="top-key-select"></select>
+          <input id="top-key-custom" type="text" placeholder="自訂" title="也可直接輸入自訂調性" />
+        </label>
+        <div class="meta-field meta-tempo">
+          <label for="top-tempo">拍速 Tempo</label>
+          <input id="top-tempo" type="text" placeholder="120" />
+          <button id="btn-tap-tempo" type="button" class="btn btn-xs btn-ghost" title="連續點擊測算 BPM">Tap</button>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="btn-group audio-group">
+          <button id="btn-play-preview" type="button" class="btn btn-sm btn-play" title="播放預覽整頁團譜聲音">▶ 播放預覽</button>
+          <select id="sel-preview-inst" class="mini-select" title="選擇預覽樂器音色">
+            <option value="auto">自動(依譜面)</option>
+            <option value="piano">Pi 鋼琴</option>
+            <option value="kb">KB 電鋼琴</option>
+            <option value="pad">Pad 鋪底</option>
+            <option value="ag">AG 木吉他</option>
+            <option value="eg">EG 電吉他</option>
+            <option value="bass">Ba 貝斯</option>
+            <option value="drum">Dr 鼓組</option>
+          </select>
+          <label class="toggle-chip small" title="播放時加入鼓組節奏伴奏">
+            <input id="chk-preview-drums" type="checkbox" />
+            <span>🥁 鼓組</span>
+          </label>
+          <select id="sel-drum-kit" class="select-compact" title="切換鼓組音色（電子鼓 / 真實鼓組）">
+            <option value="electronic">電子鼓</option>
+            <option value="acoustic">真實鼓組</option>
+          </select>
+          <label class="toggle-chip small" title="開啟節拍器同步播放">
+            <input id="chk-metronome" type="checkbox" />
+            <span>⏱️ 節拍器</span>
+          </label>
+          <button id="btn-play-start" type="button" class="btn btn-xs btn-ghost" title="目前播放起點（點擊重設為第 1 小節）">起點: 第1小節</button>
+        </div>
+
+        <div class="btn-group">
+          <button id="btn-undo" type="button" class="btn btn-sm" title="復原 (Ctrl/Cmd+Z)">↩ 復原</button>
+          <button id="btn-redo" type="button" class="btn btn-sm" title="重做 (Ctrl/Cmd+Shift+Z)">↪ 重做</button>
+        </div>
+
+        <label class="toggle-chip" title="顯示或隱藏小節內輔助格線">
+          <input id="chk-inner-grid" type="checkbox" checked />
+          <span>輔助格線</span>
+        </label>
+        <button id="btn-grid-size-shortcut" type="button" class="btn btn-sm" title="以輔助線格數為單位調整小節寬度與高度（整體或單一小節）">📐 格線尺寸</button>
+
+        <div class="btn-group zoom-group">
+          <button id="btn-zoom-out" type="button" class="btn btn-sm" title="縮小">－</button>
+          <span id="zoom-label" class="zoom-label">100%</span>
+          <button id="btn-zoom-in" type="button" class="btn btn-sm" title="放大">＋</button>
+        </div>
+
+        <div class="btn-group">
+          <button id="btn-project-settings" type="button" class="btn btn-sm" title="設定此譜檔的樂器配置與預設全休止符">⚙️ 專案設定</button>
+          <button id="btn-export-json" type="button" class="btn btn-sm" title="儲存為團譜專案檔 (.bandchart.json)">💾 存檔</button>
+          <button id="btn-import-json" type="button" class="btn btn-sm" title="讀取團譜專案檔 (.bandchart.json / .json)">📂 讀檔</button>
+          <input id="file-import-json" type="file" accept=".json,.bandchart,application/json" hidden />
+          <button id="btn-export-png" type="button" class="btn btn-sm" title="匯出本頁高解析 PNG 圖片">🖼️ PNG</button>
+          <button id="btn-export-goodnotes-pdf" type="button" class="btn btn-sm" title="直接下載標準多頁 PDF（可匯入 GoodNotes 使用）">📘 GoodNotes PDF</button>
+          <button id="btn-open-export" type="button" class="btn btn-sm" title="匯出各類檔案或連結 Google 雲端硬碟備份">☁️ 匯出 / 備份</button>
+          <button id="btn-print-pdf" type="button" class="btn btn-sm btn-primary" title="列印或另存全譜 PDF">🖨️ 列印</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Mode & Context Bar -->
+    <div class="modebar">
+      <div class="mode-tools">
+        <button id="btn-toggle-sidebar" type="button" class="btn btn-sm" title="收合或展開左側工具列">◀ 收合工具列</button>
+        <button id="tool-select" type="button" class="mode-btn is-active" data-mode="select" title="選取、移動、點空白小節設播放起點 (V)">
+          <span>🖱️</span> 選取 / 移動
+        </button>
+        <button id="tool-bar-select" type="button" class="mode-btn" data-mode="bar-select" title="拖曳選取單一或長段小節，可複製貼上或調整小節寬高 (B)">
+          <span>⊞</span> 選取小節
+        </button>
+        <button id="tool-pan" type="button" class="mode-btn" data-mode="pan" title="直接拖曳移動操作區畫面（或用滑鼠中鍵／單指觸控空白處）">
+          <span>✋</span> 移動畫面
+        </button>
+        <button id="tool-text" type="button" class="mode-btn" data-mode="text" title="點擊小節拍點輸入和弦或文字 (T)">
+          <span>🔤</span> 和弦 / 文字
+        </button>
+        <button id="tool-pen" type="button" class="mode-btn" data-mode="pen" title="自由手寫注記 (P)">
+          <span>✏️</span> 手寫筆
+        </button>
+        <button id="tool-highlighter" type="button" class="mode-btn" data-mode="highlighter" title="螢光筆標記 (H)">
+          <span>🖍️</span> 螢光筆
+        </button>
+        <button id="tool-eraser" type="button" class="mode-btn" data-mode="eraser" title="擦除手寫筆畫 (E)">
+          <span>🧹</span> 橡皮擦
+        </button>
+      </div>
+
+      <!-- Pen options (shown when pen/highlighter/eraser active) -->
+      <div id="handwriting-options" class="context-panel hidden">
+        <div id="pen-colors" class="color-dots"></div>
+        <label class="inline-control">
+          <span>粗細</span>
+          <select id="pen-width">
+            <option value="1.5">細 (1.5px)</option>
+            <option value="2.5" selected>中 (2.5px)</option>
+            <option value="4">粗 (4px)</option>
+            <option value="6">特粗 (6px)</option>
+          </select>
+        </label>
+        <button id="btn-clear-strokes" type="button" class="btn btn-xs btn-danger-outline">清除本頁手寫</button>
+      </div>
+
+      <!-- Placing indicator -->
+      <div id="placing-banner" class="context-panel placing-banner hidden">
+        <span id="placing-label">正在放置項目</span>
+        <span class="hint-text">點擊譜面放置（按住 Shift 可自由微調，右鍵或 Esc 結束）</span>
+        <button id="btn-cancel-place" type="button" class="btn btn-xs">結束放置</button>
+      </div>
+
+      <!-- Selected element inspector -->
+      <div id="inspector-panel" class="context-panel inspector-panel hidden">
+        <span id="insp-title" class="inspector-title">已選取：</span>
+        <label id="insp-text-wrap" class="inline-control hidden">
+          <span>內容</span>
+          <input id="insp-text" type="text" />
+        </label>
+        <label id="insp-volta-span-wrap" class="inline-control hidden">
+          <span>跨小節</span>
+          <select id="insp-volta-span">
+            <option value="1">1 小節</option>
+            <option value="2">2 小節</option>
+            <option value="3">3 小節</option>
+            <option value="4">4 小節</option>
+            <option value="5">5 小節</option>
+            <option value="6">6 小節</option>
+          </select>
+        </label>
+        <div id="insp-align-wrap" class="btn-group hidden">
+          <button id="btn-align-y" type="button" class="btn btn-xs" title="將選取項目對齊同一水平線">水平對齊</button>
+          <button id="btn-align-x" type="button" class="btn btn-xs" title="將選取項目對齊同一垂直線">垂直對齊</button>
+          <button id="btn-dist-x" type="button" class="btn btn-xs hidden" title="水平均分選取項目間距">水平等距</button>
+        </div>
+        <div id="insp-colors" class="color-dots"></div>
+        <div id="insp-scale-wrap" class="btn-group hidden">
+          <button id="btn-scale-down" type="button" class="btn btn-xs" title="縮小">A-</button>
+          <button id="btn-scale-up" type="button" class="btn btn-xs" title="放大">A+</button>
+        </div>
+        <div id="insp-scales-wrap" class="inline-control insp-scales-wrap hidden">
+          <span>簡譜音階</span>
+          <div id="insp-scales-inputs" class="scales-inputs"></div>
+          <button id="btn-clear-scales" type="button" class="btn btn-xs" title="清除音階">清除</button>
+        </div>
+        <button id="btn-toggle-tag-style" type="button" class="btn btn-xs hidden">切換實心/框線</button>
+        <button id="btn-save-as-custom-tag" type="button" class="btn btn-xs hidden" title="另存為自定義常用標籤">★ 另存常用標籤</button>
+        <button id="btn-duplicate-el" type="button" class="btn btn-xs">複製</button>
+        <button id="btn-delete-el" type="button" class="btn btn-xs btn-danger-outline">刪除 (Del)</button>
+      </div>
+
+      <!-- Measure Range Copy/Paste & Grid Sizing Panel -->
+      <div id="bar-select-panel" class="context-panel bar-select-panel hidden">
+        <span id="bar-range-label" class="inspector-title">請點選或拖曳小節（可選取長段）</span>
+        <div class="inline-control">
+          <span>起訖</span>
+          <input id="bar-range-start" type="number" min="1" max="54" value="1" class="mini-num-input" />
+          <span>~</span>
+          <input id="bar-range-end" type="number" min="1" max="54" value="1" class="mini-num-input" />
+        </div>
+        <div class="btn-group">
+          <button id="btn-copy-bars" type="button" class="btn btn-xs" disabled>📋 複製小節</button>
+          <span class="hint-text">→ 第</span>
+          <input id="bar-paste-target" type="number" min="1" max="54" value="2" class="mini-num-input" />
+          <span class="hint-text">小節</span>
+          <button id="btn-paste-bars" type="button" class="btn btn-xs btn-primary" disabled>📌 貼上</button>
+          <button id="btn-arm-paste-bars" type="button" class="btn btn-xs" disabled title="開啟後可直接點擊譜面上任一小節貼上">點按貼上</button>
+        </div>
+        <div class="btn-group grid-size-controls">
+          <select id="sel-grid-scope" title="選擇調整整體譜面或僅調整目前選取的小節">
+            <option value="selected">調整：所選小節</option>
+            <option value="global">調整：整體譜面</option>
+          </select>
+          <span class="hint-text">寬</span>
+          <button id="btn-grid-w-dec" type="button" class="btn btn-xs" title="減少 1 格輔助線寬度">－</button>
+          <span id="grid-w-val" class="zoom-label">4格</span>
+          <button id="btn-grid-w-inc" type="button" class="btn btn-xs" title="增加 1 格輔助線寬度">＋</button>
+          <span class="hint-text">高</span>
+          <button id="btn-grid-h-dec" type="button" class="btn btn-xs" title="減少 1 格輔助線高度">－</button>
+          <span id="grid-h-val" class="zoom-label">4格</span>
+          <button id="btn-grid-h-inc" type="button" class="btn btn-xs" title="增加 1 格輔助線高度">＋</button>
+          <button id="btn-grid-reset" type="button" class="btn btn-xs" title="恢復樣板預設 4×4 格線">重設</button>
+        </div>
+        <button id="btn-clear-bar-sel" type="button" class="btn btn-xs">取消選取</button>
+      </div>
+
+      <div id="idle-tip" class="context-panel idle-tip">
+        <span>💡 提示：點擊小節可調整寬高與編排；Shift+點擊小節可連續選取；雙擊小節頂端 8 格可快速輸入和弦。</span>
+      </div>
+
+      <div class="mode-dock-toggles">
+        <button id="btn-toggle-right-top" type="button" class="btn btn-xs" title="收合或展開右側屬性視窗">屬性 ▸</button>
+        <button id="btn-toggle-bottom-top" type="button" class="btn btn-xs" title="收合或展開下方編輯視窗">編輯區 ▾</button>
+      </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Left Toolbox Sidebar -->
+      <aside class="sidebar">
+        <div class="sidebar-tabs" role="tablist">
+          <button type="button" class="stab is-active" data-tab="tags">標籤</button>
+          <button type="button" class="stab" data-tab="chords">和弦/簡譜</button>
+          <button type="button" class="stab" data-tab="rhythm">休止/切分</button>
+          <button type="button" class="stab" data-tab="notation">拍號/反覆</button>
+          <button type="button" class="stab" data-tab="instruments">樂器</button>
+          <button type="button" class="stab" data-tab="all">全部</button>
+        </div>
+
+        <div class="sidebar-body">
+          <!-- Section 1: Section Tags & Custom Tags -->
+          <section class="palette-section" data-section="tags">
+            <div class="section-header">
+              <h2>歌曲段落標籤</h2>
+              <span class="section-hint">點選後貼到小節上方</span>
+            </div>
+            <div id="preset-tags-grid" class="chip-grid"></div>
+
+            <div class="subsection-header">
+              <h3>音樂表情 / 速度 / 記號</h3>
+              <span class="section-hint">Free Tempo / 漸強漸弱等</span>
+            </div>
+            <div id="expression-tags-grid" class="chip-grid"></div>
+
+            <div class="subsection-header">
+              <h3>自定義常用標籤</h3>
+              <span class="section-hint">會自動儲存於瀏覽器</span>
+            </div>
+            <div id="custom-tags-grid" class="chip-grid"></div>
+
+            <form id="form-add-custom-tag" class="inline-creator">
+              <div class="creator-row">
+                <input id="input-custom-tag" type="text" placeholder="輸入自訂標籤（如：Bridge 2 / All In）" required />
+              </div>
+              <div class="creator-row">
+                <div id="custom-tag-colors" class="color-dots"></div>
+              </div>
+              <div class="creator-row creator-options">
+                <select id="custom-tag-style" title="標籤樣式">
+                  <option value="outline">框線樣式</option>
+                  <option value="solid">實心樣式</option>
+                </select>
+                <button type="submit" class="btn btn-xs btn-primary">＋ 新增並另存</button>
+              </div>
+            </form>
+          </section>
+
+          <!-- Section 1B: Number Chords & Jianpu Scale -->
+          <section class="palette-section hidden" data-section="chords">
+            <div class="section-header">
+              <h2>級數和弦 (Number Chords)</h2>
+              <select id="sel-chord-notation" class="mini-select" title="選擇級數表示法">
+                <option value="arabic">阿拉伯 (1 4 5 6m)</option>
+                <option value="roman">羅馬 (I IV V VIm)</option>
+              </select>
+            </div>
+            <div class="chord-group-label">順階三和弦</div>
+            <div id="chords-diatonic-grid" class="chip-grid"></div>
+            <div class="chord-group-label">七和弦 / 掛留 (7th / Sus)</div>
+            <div id="chords-common7-grid" class="chip-grid"></div>
+            <div class="chord-group-label">轉位 / 斜線低音</div>
+            <div id="chords-slash-grid" class="chip-grid"></div>
+            <div class="chord-group-label">常用借用 / 變化和弦</div>
+            <div id="chords-borrowed-grid" class="chip-grid"></div>
+
+            <div class="inline-creator compact">
+              <div class="creator-row">
+                <select id="cb-acc" aria-label="升降記號">
+                  <option value="">自然</option>
+                  <option value="#">#</option>
+                  <option value="b">b</option>
+                </select>
+                <select id="cb-root" aria-label="級數"></select>
+                <select id="cb-qual" aria-label="性質"></select>
+                <select id="cb-bass" aria-label="轉位低音">
+                  <option value="">無轉位</option>
+                  <option value="/1">/1</option>
+                  <option value="/2">/2</option>
+                  <option value="/3">/3</option>
+                  <option value="/4">/4</option>
+                  <option value="/5">/5</option>
+                  <option value="/6">/6</option>
+                  <option value="/7">/7</option>
+                </select>
+              </div>
+              <div class="creator-row creator-options">
+                <span class="chord-preview">預覽：<strong id="cb-preview">1</strong></span>
+                <button id="btn-place-custom-chord" type="button" class="btn btn-xs btn-primary">放置級數和弦</button>
+              </div>
+            </div>
+
+            <div class="subsection-header">
+              <h3>簡譜音階 (Jianpu Scale)</h3>
+              <span class="section-hint">也可點選切分音直接填入</span>
+            </div>
+            <div class="rhythm-settings-bar">
+              <label class="inline-control">
+                <span>升降</span>
+                <select id="jp-acc">
+                  <option value="">自然</option>
+                  <option value="#">#</option>
+                  <option value="b">b</option>
+                </select>
+              </label>
+              <label class="inline-control">
+                <span>八度</span>
+                <select id="jp-oct">
+                  <option value=".">低音 (.)</option>
+                  <option value="" selected>中音</option>
+                  <option value="'">高音 (')</option>
+                </select>
+              </label>
+            </div>
+            <div id="jianpu-grid" class="symbol-grid jianpu-grid"></div>
+          </section>
+
+          <!-- Section 2: Rests & 16th Syncopation Patterns -->
+          <section class="palette-section hidden" data-section="rhythm">
+            <div class="section-header">
+              <h2>休止符</h2>
+              <span class="section-hint">1分 / 2分 / 4分 / 8分 / 16分 / 32分</span>
+            </div>
+            <div id="rests-grid" class="symbol-grid rests-grid"></div>
+
+            <div class="subsection-header">
+              <h3>基本 16 種切分音 (16分音符拍點)</h3>
+            </div>
+            <div class="rhythm-settings-bar">
+              <label class="inline-control">
+                <span>記譜</span>
+                <select id="sel-sixteenth-style">
+                  <option value="sustained">標準連音記譜</option>
+                  <option value="grid">明確拍點休止</option>
+                </select>
+              </label>
+              <label class="toggle-chip small">
+                <input id="chk-pattern-numbers" type="checkbox" />
+                <span>顯示全部拍點數字</span>
+              </label>
+            </div>
+            <div id="sixteenth-grid" class="symbol-grid sixteenth-grid"></div>
+          </section>
+
+          <!-- Section 3: Time Signature, Repeats (incl. 1房/2房), Modulation -->
+          <section class="palette-section hidden" data-section="notation">
+            <div class="section-header">
+              <h2>拍號 Time Signature</h2>
+              <span class="section-hint">可加於譜首或換拍小節</span>
+            </div>
+            <div id="timesig-grid" class="chip-grid"></div>
+            <form id="form-custom-timesig" class="inline-creator compact">
+              <div class="creator-row">
+                <input id="ts-num" type="text" value="6" maxlength="2" class="mini-input" aria-label="分子" />
+                <span>/</span>
+                <input id="ts-den" type="text" value="8" maxlength="2" class="mini-input" aria-label="分母" />
+                <button type="submit" class="btn btn-xs">放置自訂拍號</button>
+              </div>
+            </form>
+
+            <div class="subsection-header">
+              <h3>反覆記號與 1房 / 2房</h3>
+            </div>
+            <div id="repeats-grid" class="chip-grid repeats-grid"></div>
+
+            <div class="subsection-header">
+              <h3>轉調 Modulation</h3>
+              <span class="section-hint">標記新調性於轉調小節</span>
+            </div>
+            <div class="modulation-creator">
+              <div class="creator-row">
+                <select id="mod-key-select"></select>
+                <input id="mod-key-custom" type="text" placeholder="或自訂如 +1 / E" />
+                <button id="btn-place-mod" type="button" class="btn btn-xs btn-primary">放置轉調</button>
+              </div>
+              <div id="mod-quick-grid" class="chip-grid"></div>
+            </div>
+          </section>
+
+          <!-- Section 4: Instruments -->
+          <section class="palette-section hidden" data-section="instruments">
+            <div class="section-header">
+              <h2>樂器配置與進出標記</h2>
+              <button id="btn-open-project-from-tab" type="button" class="btn btn-xs">⚙️ 配置</button>
+            </div>
+
+            <div class="chord-group-label">全團進出 (Band Cue)</div>
+            <div id="band-cues-grid" class="chip-grid"></div>
+
+            <div class="subsection-header">
+              <h3>本譜樂器列表</h3>
+              <div id="inst-cue-mode" class="segmented-mini" role="group" aria-label="樂器進出狀態">
+                <button type="button" class="seg-btn is-active" data-cue="in">一般 / In</button>
+                <button type="button" class="seg-btn" data-cue="only">Only</button>
+                <button type="button" class="seg-btn" data-cue="out">Out</button>
+              </div>
+            </div>
+            <div id="preset-instruments-grid" class="chip-grid"></div>
+
+            <div class="subsection-header">
+              <h3>鼓組演奏手法</h3>
+              <span class="section-hint">Crossstick / Roll Cymbal</span>
+            </div>
+            <div id="drum-tech-grid" class="chip-grid"></div>
+
+            <div class="subsection-header">
+              <h3>自定義樂器</h3>
+            </div>
+            <div id="custom-instruments-grid" class="chip-grid"></div>
+
+            <form id="form-add-instrument" class="inline-creator">
+              <div class="creator-row">
+                <input id="input-custom-instrument" type="text" placeholder="新增樂器（如：Vocal、Strings、Sax）" required />
+              </div>
+              <div class="creator-row creator-options">
+                <div id="custom-inst-colors" class="color-dots"></div>
+                <button type="submit" class="btn btn-xs btn-primary">＋ 新增樂器</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </aside>
+
+      <div id="resizer-left" class="panel-resizer-v" role="separator" aria-orientation="vertical" title="左右拖曳調整左側工作列寬度"></div>
+
+      <!-- Center Column: Sheet Viewport + Bottom Dock Editor -->
+      <div class="center-column">
+        <main class="viewport">
+          <div id="sheet-stage" class="sheet-stage">
+            <div id="sheet-mount" class="sheet-mount"></div>
+          </div>
+
+          <!-- Page Navigation Footer -->
+          <footer class="page-bar">
+            <div id="page-tabs" class="page-tabs"></div>
+            <div class="page-actions">
+              <button id="btn-add-page" type="button" class="btn btn-xs">＋ 新增一頁</button>
+              <button id="btn-dup-page" type="button" class="btn btn-xs">複製本頁</button>
+              <button id="btn-del-page" type="button" class="btn btn-xs btn-danger-outline">刪除此頁</button>
+              <span class="sep">|</span>
+              <button id="btn-clear-page" type="button" class="btn btn-xs btn-danger-outline">清空本頁</button>
+            </div>
+          </footer>
+        </main>
+
+        <div id="resizer-bottom" class="panel-resizer-h" role="separator" aria-orientation="horizontal" title="上下拖曳調整下方編輯區高度"></div>
+
+        <!-- Bottom Collapsible Editor Dock -->
+        <section id="bottom-dock" class="bottom-dock no-print" aria-label="下方編輯視窗">
+          <div class="bottom-dock-header">
+            <div class="bottom-dock-title-wrap">
+              <strong id="bottom-dock-title">🎹 編輯視窗</strong>
+              <span id="bottom-dock-subtitle" class="section-hint">點選譜面小節或樂器即可即時編輯</span>
+            </div>
+            <div id="bottom-dock-toolbar" class="btn-group"></div>
+            <button id="btn-toggle-bottom-dock" type="button" class="btn btn-xs" title="收合或展開下方編輯視窗">▼ 收合編輯視窗</button>
+          </div>
+          <div id="bottom-dock-body" class="bottom-dock-body"></div>
+        </section>
+      </div>
+
+      <div id="resizer-right" class="panel-resizer-v" role="separator" aria-orientation="vertical" title="左右拖曳調整右側屬性面板寬度"></div>
+
+      <!-- Right Collapsible Properties Inspector -->
+      <aside id="right-panel" class="right-panel no-print" aria-label="右側屬性視窗">
+        <div class="right-panel-header">
+          <strong id="right-panel-title">🎛️ 屬性視窗</strong>
+          <button id="btn-toggle-right-panel" type="button" class="btn btn-xs" title="收合或展開右側屬性視窗">▶ 收合</button>
+        </div>
+        <button id="btn-expand-right-rail" type="button" class="right-panel-rail-btn" title="展開屬性視窗">◀<br/>屬<br/>性</button>
+        <div id="right-panel-body" class="right-panel-body"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Print-only Container for All Pages -->
+  <div id="print-root" class="print-only"></div>
+
+  <!-- Context Menu -->
+  <div id="context-menu" class="context-menu hidden no-print" role="menu"></div>
+
+  <!-- Drum Sequencer Modal -->
+  <div id="modal-drum" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="drum-modal-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3 id="drum-modal-title">🥁 鼓組節奏編輯器（5-Piece + Hi-Hat + 2 Crash + China + Splash + Clap）</h3>
+        <button id="btn-close-drum" type="button" class="btn btn-xs">✕</button>
+      </div>
+      <div class="modal-toolbar">
+        <div class="btn-group">
+          <button type="button" class="btn btn-xs drum-preset-btn" data-preset="rock">基本搖滾</button>
+          <button type="button" class="btn btn-xs drum-preset-btn" data-preset="worship">敬拜 16 Beat</button>
+          <button type="button" class="btn btn-xs drum-preset-btn" data-preset="crossstick">CrossStick</button>
+          <button type="button" class="btn btn-xs drum-preset-btn" data-preset="four">動感四拍</button>
+          <button type="button" class="btn btn-xs drum-preset-btn" data-preset="fill">過門 Fill</button>
+          <button type="button" class="btn btn-xs btn-danger-outline drum-preset-btn" data-preset="clear">清空</button>
+        </div>
+        <div class="btn-group">
+          <div id="modal-drum-kit-switch" class="segmented-mini" role="group" aria-label="鼓組音色">
+            <button type="button" class="seg-btn" data-kit="electronic">電子鼓</button>
+            <button type="button" class="seg-btn" data-kit="acoustic">真實鼓組</button>
+          </div>
+          <label class="toggle-chip small" title="勾選後會將下方手法文字同步顯示在譜面上（例如 Dr : Snare 2,4 或 Dr : Stick 3）">
+            <input id="chk-drum-cue-text" type="checkbox" checked />
+            <span>顯示手法文字</span>
+          </label>
+          <input id="input-drum-cue-text" type="text" placeholder="如 Dr : Snare 2,4 / Dr : Stick 3" class="drum-cue-input" />
+          <button id="btn-preview-drum-modal" type="button" class="btn btn-xs btn-play">▶ 試聽此鼓組</button>
+        </div>
+      </div>
+      <div id="drum-grid-wrap" class="sequencer-wrap"></div>
+      <div class="modal-footer">
+        <span class="section-hint">點擊上方拍點字母（1 e &amp; a...）可切換為 32 分音符；點選格子切換打擊點。</span>
+        <div class="btn-group">
+          <button id="btn-cancel-drum" type="button" class="btn btn-sm">取消</button>
+          <button id="btn-save-drum" type="button" class="btn btn-sm btn-primary">套用並儲存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Instrument Melody Roll Modal -->
+  <div id="modal-melody" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="melody-modal-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div class="btn-group">
+          <h3 id="melody-modal-title">🎹 樂器演奏編輯器</h3>
+          <div id="melody-mode-switch" class="segmented-mini" role="group" aria-label="演奏模式切換">
+            <button type="button" class="seg-btn" data-melmode="chord">按壓和弦</button>
+            <button type="button" class="seg-btn is-active" data-melmode="melody">彈旋律線</button>
+          </div>
+        </div>
+        <button id="btn-close-melody" type="button" class="btn btn-xs">✕</button>
+      </div>
+      <div class="modal-toolbar">
+        <div id="melody-line-presets" class="btn-group">
+          <button type="button" class="btn btn-xs melody-preset-btn" data-preset="arp">分解和弦 (1-5-1'-5)</button>
+          <button type="button" class="btn-xs btn melody-preset-btn" data-preset="scale">上行音階</button>
+          <button type="button" class="btn btn-xs btn-danger-outline melody-preset-btn" data-preset="clear">清空</button>
+        </div>
+        <div id="melody-chord-presets" class="btn-group hidden">
+          <button type="button" class="btn btn-xs chord-comp-preset-btn" data-preset="sustain">整小節長音</button>
+          <button type="button" class="btn btn-xs chord-comp-preset-btn" data-preset="halves">二分長音</button>
+          <button type="button" class="btn btn-xs chord-comp-preset-btn" data-preset="quarters">四分柱式 (1-2-3-4)</button>
+          <button type="button" class="btn btn-xs chord-comp-preset-btn" data-preset="eighths">八分伴奏</button>
+          <button type="button" class="btn btn-xs chord-comp-preset-btn" data-preset="push">切分按壓</button>
+          <button type="button" class="btn btn-xs btn-danger-outline chord-comp-preset-btn" data-preset="clear">清空</button>
+        </div>
+        <button id="btn-preview-melody-modal" type="button" class="btn btn-xs btn-play">▶ 試聽編曲</button>
+      </div>
+      <div id="melody-grid-wrap" class="sequencer-wrap"></div>
+      <div class="modal-footer">
+        <span id="melody-footer-hint" class="section-hint">預設 16 分音符，點擊上方拍點字母（1 e &amp; a...）可切換成 32 分音符。</span>
+        <div class="btn-group">
+          <button id="btn-cancel-melody" type="button" class="btn btn-sm">取消</button>
+          <button id="btn-save-melody" type="button" class="btn btn-sm btn-primary">套用並儲存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Measure Hub Modal (Bar-level Chords + All Project Instruments) -->
+  <div id="modal-bar-hub" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="bar-hub-title">
+    <div class="modal-card modal-medium">
+      <div class="modal-header">
+        <h3 id="bar-hub-title">🎛️ 第 1 小節 — 和弦與樂器編排</h3>
+        <div class="btn-group">
+          <button id="btn-bar-hub-copy" type="button" class="btn btn-xs">📋 複製此小節</button>
+          <button id="btn-bar-hub-paste" type="button" class="btn btn-xs" disabled>📌 貼上至此</button>
+          <button id="btn-bar-hub-preview" type="button" class="btn btn-xs btn-play">▶ 試聽本小節</button>
+          <button id="btn-bar-hub-start" type="button" class="btn btn-xs">▶ 設為播放起點</button>
+          <button id="btn-close-bar-hub" type="button" class="btn btn-xs">✕</button>
+        </div>
+      </div>
+      <div class="modal-body-pad">
+        <div class="settings-block">
+          <div class="section-header">
+            <h4>和弦與彈奏拍點（位於小節上蓋線上方）</h4>
+            <div class="btn-group">
+              <span class="section-hint">小節尺寸（輔助線格數）：</span>
+              <button id="btn-hub-w-dec" type="button" class="btn btn-xs">寬-</button>
+              <span id="hub-w-val" class="zoom-label">4格</span>
+              <button id="btn-hub-w-inc" type="button" class="btn btn-xs">寬+</button>
+              <button id="btn-hub-h-dec" type="button" class="btn btn-xs">高-</button>
+              <span id="hub-h-val" class="zoom-label">4格</span>
+              <button id="btn-hub-h-inc" type="button" class="btn btn-xs">高+</button>
+              <button id="btn-bar-hub-chord-rhythm" type="button" class="btn btn-xs btn-primary">🎹 編輯和弦與拍點節奏 →</button>
+            </div>
+          </div>
+          <div id="bar-hub-chord-rhythm-summary" class="section-hint"></div>
+        </div>
+
+        <div class="settings-block">
+          <div class="section-header">
+            <h4>本小節樂器進出與編曲（點選狀態或開啟編輯）</h4>
+            <div class="btn-group">
+              <button id="btn-bar-hub-band-in" type="button" class="btn btn-xs">+ Band In</button>
+              <button id="btn-bar-hub-band-out" type="button" class="btn btn-xs btn-danger-outline">+ Band Out</button>
+            </div>
+          </div>
+          <div id="bar-hub-inst-list" class="bar-hub-inst-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span class="section-hint">點「編輯」開啟樂器／和弦節奏視窗，儲存或取消後會自動回到此視窗繼續編輯。</span>
+        <button id="btn-done-bar-hub" type="button" class="btn btn-sm btn-primary">完成編輯（關閉視窗）</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chord & Rhythm Editor Modal -->
+  <div id="modal-chord-rhythm" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="chord-rhythm-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3 id="chord-rhythm-title">🎹 和弦與拍點節奏編輯器</h3>
+        <button id="btn-close-chord-rhythm" type="button" class="btn btn-xs">✕</button>
+      </div>
+      <div class="modal-toolbar">
+        <div class="btn-group">
+          <button type="button" class="btn btn-xs cr-preset-btn" data-preset="quarters">四分拍點 (1-2-3-4)</button>
+          <button type="button" class="btn btn-xs cr-preset-btn" data-preset="push">切分推拍</button>
+          <button type="button" class="btn btn-xs cr-preset-btn" data-preset="eighths">八分伴奏</button>
+          <button type="button" class="btn btn-xs btn-danger-outline cr-preset-btn" data-preset="clear">清空（預設每拍換弦）</button>
+        </div>
+        <button id="btn-preview-chord-rhythm" type="button" class="btn btn-xs btn-play">▶ 試聽和弦節奏</button>
+      </div>
+      <div class="cr-chords-strip">
+        <div class="cr-chords-label">小節和弦（依 8 分音符拍點切分：1, &amp;, 2, &amp;, 3, &amp;, 4, &amp;）</div>
+        <div class="cr-chords-grid">
+          <label class="cr-chord-cell"><span>1</span><input id="cr-chord-0" type="text" placeholder="1/4/6m" /></label>
+          <label class="cr-chord-cell"><span>&amp;</span><input id="cr-chord-1" type="text" placeholder="" /></label>
+          <label class="cr-chord-cell"><span>2</span><input id="cr-chord-2" type="text" placeholder="" /></label>
+          <label class="cr-chord-cell"><span>&amp;</span><input id="cr-chord-3" type="text" placeholder="" /></label>
+          <label class="cr-chord-cell"><span>3</span><input id="cr-chord-4" type="text" placeholder="" /></label>
+          <label class="cr-chord-cell"><span>&amp;</span><input id="cr-chord-5" type="text" placeholder="" /></label>
+          <label class="cr-chord-cell"><span>4</span><input id="cr-chord-6" type="text" placeholder="" /></label>
+          <label class="cr-chord-cell"><span>&amp;</span><input id="cr-chord-7" type="text" placeholder="" /></label>
+        </div>
+      </div>
+      <div id="chord-rhythm-grid-wrap" class="sequencer-wrap"></div>
+      <div class="modal-footer">
+        <span class="section-hint">預設為 16 分音符，點擊上方拍點字母（1 e &amp; a...）可切換成 32 分音符。</span>
+        <div class="btn-group">
+          <button id="btn-cancel-chord-rhythm" type="button" class="btn btn-sm">取消</button>
+          <button id="btn-save-chord-rhythm" type="button" class="btn btn-sm btn-primary">套用並完成</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Project Settings Modal -->
+  <div id="modal-project-settings" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="project-modal-title">
+    <div class="modal-card modal-medium">
+      <div class="modal-header">
+        <h3 id="project-modal-title">⚙️ 專案設定 — 樂器配置與休止符</h3>
+        <button id="btn-close-project" type="button" class="btn btn-xs">✕</button>
+      </div>
+      <div class="modal-body-pad">
+        <div class="settings-block">
+          <h4>本譜樂器配置（勾選此歌曲有編制的樂器）</h4>
+          <p class="section-hint">設定後，左側「樂器」面板與小節右鍵選單皆會依此配置顯示 In / Only / Out 快速標籤。</p>
+          <div id="project-lineup-grid" class="lineup-check-grid"></div>
+        </div>
+        <div class="settings-block">
+          <h4>鼓組音色預設</h4>
+          <p class="section-hint">選擇試聽與全譜播放時使用的鼓組音色：電子鼓（現有合成音色）或真實鼓組（原聲木框 CrossStick / 銅鈸泛音）。</p>
+          <div id="project-drum-kit-switch" class="segmented-mini" role="group" aria-label="專案鼓組音色">
+            <button type="button" class="seg-btn" data-kit="electronic">電子鼓</button>
+            <button type="button" class="seg-btn" data-kit="acoustic">真實鼓組 (Acoustic)</button>
+          </div>
+        </div>
+        <div class="settings-block">
+          <h4>空白小節預設記譜</h4>
+          <label class="toggle-chip">
+            <input id="chk-default-whole-rest" type="checkbox" checked />
+            <span>沒有輸入內容的小節，初始一律顯示全休止符</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span class="section-hint">設定會儲存於此專案檔（.bandchart.json）中。</span>
+        <div class="btn-group">
+          <button id="btn-cancel-project" type="button" class="btn btn-sm">取消</button>
+          <button id="btn-save-project" type="button" class="btn btn-sm btn-primary">儲存設定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export & Google Drive Backup Modal -->
+  <div id="modal-export" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+    <div class="modal-card modal-medium">
+      <div class="modal-header">
+        <h3 id="export-modal-title">☁️ 匯出專案與 Google 雲端硬碟備份</h3>
+        <button id="btn-close-export" type="button" class="btn btn-xs">✕</button>
+      </div>
+      <div class="modal-body-pad">
+        <div class="settings-block">
+          <h4>1. 單次匯出至本機</h4>
+          <div class="export-cards-grid">
+            <button id="exp-btn-project" type="button" class="export-card-btn">
+              <strong>📄 團譜專案檔 (.bandchart.json)</strong>
+              <span>保留所有樂器配置、手寫與編曲，供日後再次編輯</span>
+            </button>
+            <button id="exp-btn-pdf" type="button" class="export-card-btn">
+              <strong>📘 GoodNotes 匯入用 PDF (.pdf)</strong>
+              <span>直接下載標準多頁 A4 PDF，可匯入 GoodNotes 5 / 6 使用</span>
+            </button>
+            <button id="exp-btn-print" type="button" class="export-card-btn">
+              <strong>🖨️ 列印 / 系統另存 PDF</strong>
+              <span>透過瀏覽器列印對話框列印或輸出向量 PDF</span>
+            </button>
+            <button id="exp-btn-png" type="button" class="export-card-btn">
+              <strong>🖼️ 本頁高解析 PNG (.png)</strong>
+              <span>輸出目前頁面為 2x 高畫質圖檔</span>
+            </button>
+          </div>
+          <p class="section-hint">註：GoodNotes 原生 `.goodnotes` 檔案為封閉私有格式，第三方網頁無法直接生成，建議使用上方「GoodNotes 匯入用 PDF」直接匯入。</p>
+        </div>
+
+        <div class="settings-block">
+          <div class="section-header">
+            <h4>2. 連結 Google 帳號並備份至雲端硬碟</h4>
+            <span id="gdrive-status-badge" class="status-pill">未連結</span>
+          </div>
+          <div class="inline-creator">
+            <div class="creator-row">
+              <label class="inline-control" style="flex:1">
+                <span>Client ID</span>
+                <input id="input-gdrive-client-id" type="text" placeholder="貼上 Google OAuth 2.0 Client ID (.apps.googleusercontent.com)" style="flex:1;width:auto" />
+              </label>
+              <button id="btn-gdrive-connect" type="button" class="btn btn-xs btn-primary">🔗 連結 Google 帳號</button>
+              <button id="btn-gdrive-disconnect" type="button" class="btn btn-xs hidden">中斷連結</button>
+            </div>
+            <span class="section-hint">
+              需於 Google Cloud Console 建立 Web OAuth Client ID 並將目前網址（<code id="gdrive-origin-hint"></code>）加入「已授權的 JavaScript 來源」，即可授權上傳至雲端硬碟「BandChart Backups」資料夾。
+            </span>
+          </div>
+          <div class="cloud-backup-row">
+            <label class="toggle-chip small"><input id="chk-cloud-project" type="checkbox" checked /><span>專案檔 (.bandchart.json)</span></label>
+            <label class="toggle-chip small"><input id="chk-cloud-pdf" type="checkbox" checked /><span>PDF (GoodNotes用)</span></label>
+            <label class="toggle-chip small"><input id="chk-cloud-png" type="checkbox" /><span>本頁 PNG</span></label>
+            <button id="btn-gdrive-backup" type="button" class="btn btn-sm btn-primary" disabled>☁️ 備份至雲端硬碟</button>
+          </div>
+          <div id="gdrive-log" class="section-hint"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span class="section-hint">單次匯出可離線使用；雲端備份需保持網路連線與 Google 授權。</span>
+        <button id="btn-done-export" type="button" class="btn btn-sm">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast no-print" aria-live="polite"></div>
+
+  <script src="src/constants.js" defer></script>
+  <script src="src/music-svg.js" defer></script>
+  <script src="src/store.js" defer></script>
+  <script src="src/handwriting.js" defer></script>
+  <script src="src/audio.js" defer></script>
+  <script src="src/editor.js" defer></script>
+  <script src="src/export.js" defer></script>
+  <script src="src/cloud.js" defer></script>
+  <script src="src/app.js" defer></script>
+</body>
+</html>
