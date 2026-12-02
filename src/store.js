@@ -92,6 +92,10 @@
         const mergedSong = { ...defaults.song, ...(parsed.song || {}) };
         if (!Array.isArray(mergedSong.lineup) || mergedSong.lineup.length === 0) {
           mergedSong.lineup = defaults.song.lineup;
+        } else {
+          mergedSong.lineup = mergedSong.lineup.map((item) =>
+            item && item.id === 'bass' && item.label === 'Ba' ? { ...item, label: 'Bs' } : item
+          );
         }
         if (mergedSong.defaultWholeRest === undefined) {
           mergedSong.defaultWholeRest = true;
@@ -282,8 +286,10 @@
 
     addStroke(stroke, pageIndex = this.state.activePageIndex) {
       this.pushHistory();
-      this.state.pages[pageIndex].strokes.push({ id: uid('stk'), ...stroke });
+      const created = { id: uid('stk'), ...stroke };
+      this.state.pages[pageIndex].strokes.push(created);
       this.notify('strokes');
+      return created;
     }
 
     removeStrokesByIds(ids, pageIndex = this.state.activePageIndex) {

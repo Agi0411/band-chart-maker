@@ -170,6 +170,18 @@
       } else if (el.type === 'instrument') {
         const text = el.text || 'Pad';
         elementsSVG += `<text x="${el.x + 2}" y="${el.y + 12}" font-family="'Noto Sans TC', system-ui, sans-serif" font-size="11" font-weight="700" fill="${color}">${escapeXML(text)}</text>`;
+        const isDrum = BandChart.Audio?.normalizeInstrumentKind(text) === 'drum';
+        if (!isDrum && el.melodyMode !== 'chord' && Array.isArray(el.melodyPattern) && el.melodyPattern.some(Boolean)) {
+          const w = Math.max(72, Math.round(nearBar.width - 8));
+          const zx = Math.round((nearBar.left + 4) * 10) / 10;
+          const inner = BandChart.SVG.renderZhuozhuoBarMelodySVG(el.melodyPattern, {
+            width: w,
+            height: 24,
+            color,
+            fontSize: 9.5,
+          }).replace(/^<svg[^>]*>/, `<svg x="${zx}" y="${el.y + 15}" width="${w}" height="24" viewBox="0 0 ${w} 24">`);
+          elementsSVG += inner;
+        }
       } else if (el.type === 'rest') {
         const scale = el.scale || 1;
         const w = 20 * scale;

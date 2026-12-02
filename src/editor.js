@@ -309,7 +309,23 @@
       }
       case 'instrument': {
         const txt = String(el.text || 'Pad');
-        return `<div class="el-instrument" style="color:${color}">${escapeHTML(txt)}</div>`;
+        const isDrum = BandChart.Audio?.normalizeInstrumentKind(txt) === 'drum';
+        const hasZhuozhuo =
+          !isDrum && el.melodyMode !== 'chord' && Array.isArray(el.melodyPattern) && el.melodyPattern.some(Boolean);
+        let zhuozhuoHtml = '';
+        if (hasZhuozhuo) {
+          const barW = el._barWidth || BandChart.GRID.barWidth;
+          const barLeft = el._barLeft !== undefined ? el._barLeft : el.x;
+          const shiftX = Math.round((barLeft + 4 - el.x) * 10) / 10;
+          const w = Math.max(72, Math.round(barW - 8));
+          zhuozhuoHtml = `<div class="el-inst-zhuozhuo" style="margin-left:${shiftX}px;width:${w}px;">${BandChart.SVG.renderZhuozhuoBarMelodySVG(el.melodyPattern, {
+            width: w,
+            height: 24,
+            color,
+            fontSize: 9.5,
+          })}</div>`;
+        }
+        return `<div class="el-instrument" style="color:${color}"><div>${escapeHTML(txt)}</div>${zhuozhuoHtml}</div>`;
       }
       case 'rest': {
         const scale = el.scale || 1;
@@ -713,10 +729,10 @@
         const barIdx = this.getBarIndexAtCoords(pt.x, pt.y);
         if (barIdx !== null) {
           e.preventDefault();
-          if (this.onOpenBarHub) {
-            this.onOpenBarHub(barIdx);
+          if (this.onBarContextMenu) {
+            this.onBarContextMenu(barIdx, e.clientX, e.clientY);
           } else {
-            this.onBarContextMenu?.(barIdx, e.clientX, e.clientY);
+            this.onOpenBarHub?.(barIdx);
           }
         }
       });
@@ -1422,13 +1438,22 @@
 
       let finished = false;
       const cleanup = () => {
+        BandChart.ChordUI?.closeActiveChordMenu?.();
         if (input.parentNode) input.remove();
       };
 
       const commit = (advanceEighth = false) => {
         if (finished) return;
+        const raw = input.value.trim();
+        if (raw && BandChart.ChordInput && !BandChart.ChordInput.isValidChordText(raw)) {
+          this.onInvalidChord?.(raw);
+          finished = true;
+          this.inlineEditor = null;
+          cleanup();
+          return;
+        }
+        const val = BandChart.ChordInput ? BandChart.ChordInput.normalizeChordText(raw) : raw;
         finished = true;
-        const val = input.value.trim();
         this.inlineEditor = null;
         cleanup();
         if (existing) {
@@ -1462,6 +1487,13 @@
           }
         }
       };
+
+      BandChart.ChordUI?.attachChordAutocomplete(input, {
+        getKey: () => this.store.state.song.key,
+        getNotation: () => this.getChordNotation?.() || 'arabic',
+        onSelect: () => commit(false),
+        onInvalid: (bad) => this.onInvalidChord?.(bad),
+      });
 
       input.addEventListener('keydown', (ev) => {
         if (ev.key === 'Enter') {
@@ -1551,13 +1583,22 @@
 
       let finished = false;
       const cleanup = () => {
+        BandChart.ChordUI?.closeActiveChordMenu?.();
         if (input.parentNode) input.remove();
       };
 
       const commit = (advanceBeat = false) => {
         if (finished) return;
+        const raw = input.value.trim();
+        if (raw && BandChart.ChordInput && !BandChart.ChordInput.isValidChordText(raw)) {
+          this.onInvalidChord?.(raw);
+          finished = true;
+          this.inlineEditor = null;
+          cleanup();
+          return;
+        }
+        const val = BandChart.ChordInput ? BandChart.ChordInput.normalizeChordText(raw) : raw;
         finished = true;
-        const val = input.value.trim();
         this.inlineEditor = null;
         cleanup();
         if (val) {
@@ -1586,6 +1627,13 @@
           }
         }
       };
+
+      BandChart.ChordUI?.attachChordAutocomplete(input, {
+        getKey: () => this.store.state.song.key,
+        getNotation: () => this.getChordNotation?.() || 'arabic',
+        onSelect: () => commit(false),
+        onInvalid: (bad) => this.onInvalidChord?.(bad),
+      });
 
       input.addEventListener('keydown', (ev) => {
         if (ev.key === 'Enter') {
@@ -1638,13 +1686,22 @@
 
       let finished = false;
       const cleanup = () => {
+        BandChart.ChordUI?.closeActiveChordMenu?.();
         if (input.parentNode) input.remove();
       };
 
       const save = () => {
         if (finished) return;
+        const raw = input.value.trim();
+        if (item.type === 'chord' && raw && BandChart.ChordInput && !BandChart.ChordInput.isValidChordText(raw)) {
+          this.onInvalidChord?.(raw);
+          finished = true;
+          this.inlineEditor = null;
+          cleanup();
+          return;
+        }
         finished = true;
-        const val = input.value.trim();
+        const val = item.type === 'chord' && BandChart.ChordInput ? BandChart.ChordInput.normalizeChordText(raw) : raw;
         this.inlineEditor = null;
         cleanup();
         if (!val) return;
@@ -1656,6 +1713,15 @@
           this.store.updateElement(item.id, { text: val });
         }
       };
+
+      if (item.type === 'chord') {
+        BandChart.ChordUI?.attachChordAutocomplete(input, {
+          getKey: () => this.store.state.song.key,
+          getNotation: () => this.getChordNotation?.() || 'arabic',
+          onSelect: () => save(),
+          onInvalid: (bad) => this.onInvalidChord?.(bad),
+        });
+      }
 
       input.addEventListener('keydown', (ev) => {
         if (item.type === 'jianpu' && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) {
@@ -1869,11 +1935,11 @@
           const isSelected = this.selectedIds.has(el.id);
           const anchor = this.getAnchorClass(el);
           let viewEl = el;
-          if (el.type === 'repeat' || el.type === 'volta' || el.type === 'skip-bar' || el.type === 'hairpin') {
+          if (el.type === 'instrument' || el.type === 'repeat' || el.type === 'volta' || el.type === 'skip-bar' || el.type === 'hairpin') {
             const bIdx = BandChart.findNearestBarIndexForCoords(layout, el.x, el.y);
             const bObj = layout.bars[bIdx];
             if (bObj) {
-              viewEl = { ...el, _barWidth: bObj.width, _barHeight: bObj.height };
+              viewEl = { ...el, _barLeft: bObj.left, _barWidth: bObj.width, _barHeight: bObj.height };
             }
           }
           return `<div class="chart-element ${anchor} ${isSelected ? 'is-selected' : ''}" data-id="${el.id}" style="left:${el.x}px;top:${el.y}px;${this.getElementExtraStyle(el)}">${buildElementInnerHTML(viewEl, settings)}</div>`;

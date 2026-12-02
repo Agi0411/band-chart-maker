@@ -58,6 +58,8 @@
     const penColorsEl = document.getElementById('pen-colors');
     const penWidthEl = document.getElementById('pen-width');
     const btnClearStrokes = document.getElementById('btn-clear-strokes');
+    const chkHwAutoRecognize = document.getElementById('chk-hw-auto-recognize');
+    const btnHwRecognizeNow = document.getElementById('btn-hw-recognize-now');
 
     const placingBanner = document.getElementById('placing-banner');
     const placingLabel = document.getElementById('placing-label');
@@ -424,7 +426,8 @@
     function buildMelodyNotesGridHTML(patternNotes, split32) {
       let html = '<div class="seq-grid">' + renderSeqHeaderRow('簡譜音高', split32);
       BandChart.MELODY_ROLL_NOTES.forEach((noteToken) => {
-        html += `<div class="seq-row"><span class="seq-row-label">${escapeHTML(noteToken)}</span><div class="seq-slots">`;
+        const displayLabel = noteToken === '-' ? '— (延音)' : noteToken === '0' ? '0 (休止)' : noteToken;
+        html += `<div class="seq-row"><span class="seq-row-label">${escapeHTML(displayLabel)}</span><div class="seq-slots">`;
         for (let s = 0; s < 16; s++) {
           const isSplit = Boolean(split32[s]);
           const altBeat = Math.floor(s / 4) % 2 === 1 ? 'is-alt-beat' : '';
@@ -755,8 +758,15 @@
         return;
       }
 
-      melodyFooterHint.textContent = '彈旋律線模式：預設 16 分音符，點擊上方拍點字母（1 e & a...）可切換成 32 分音符。';
-      melodyGridWrap.innerHTML = buildMelodyNotesGridHTML(draftMelodyPattern, draftMelodySplit32);
+      melodyFooterHint.textContent = '卓著簡譜旋律線：預設 16 分音符（下方 2 條底線），「—」為增時延音線，「0」為休止；點拍點字母切 32 分。';
+      const targetEl = store.getActivePage().elements.find((x) => x.id === editingMelodyTargetId);
+      const zSvg = BandChart.SVG.renderZhuozhuoBarMelodySVG(draftMelodyPattern, {
+        width: 240,
+        height: 30,
+        fontSize: 12,
+        color: targetEl?.color || '#1c4e5e',
+      });
+      melodyGridWrap.innerHTML = `<div class="zhuozhuo-preview-bar"><span>卓著簡譜預覽</span>${zSvg}</div>` + buildMelodyNotesGridHTML(draftMelodyPattern, draftMelodySplit32);
     }
 
     function openMelodyRollModal(item, options = {}) {
@@ -855,8 +865,104 @@
       contextMenuEl.innerHTML = '';
     }
 
+    function placeRepeatSignInBar(barIdx, rep) {
+      const geo = getBarGeometry(barIdx);
+      const color = '#111827';
+      if (rep.id === 'volta-1' || rep.id === 'volta-2' || rep.id === 'volta-custom') {
+        const label = rep.id === 'volta-1' ? '1.' : rep.id === 'volta-2' ? '2.' : '3.';
+        return store.addElement({
+          type: 'volta',
+          label,
+          spanBars: 1,
+          color,
+          x: geo.left + 2,
+          y: geo.rowTop - 16,
+        });
+      }
+      const isNavAbove = ['segno', 'coda', 'to-coda', 'ds', 'dc', 'fine'].includes(rep.id);
+      const isEndLine = rep.id === 'repeat-end' || rep.id === 'final-bar' || rep.id === 'double-bar';
+      const x = isNavAbove ? geo.left + geo.barWidth * 0.5 : isEndLine ? geo.left + geo.barWidth - 10 : geo.left + 2;
+      const y = isNavAbove ? geo.rowTop - 26 : geo.rowTop;
+      return store.addElement({
+        type: 'repeat',
+        signId: rep.id,
+        color,
+        x: Math.round(x * 10) / 10,
+        y: Math.round(y * 10) / 10,
+      });
+    }
+
+    function appendContextColorSection(curColor, onPick) {
+      const lbl = document.createElement('div');
+      lbl.className = 'ctx-section-label';
+      lbl.textContent = '🎨 顏色調整';
+      contextMenuEl.appendChild(lbl);
+
+      const row = document.createElement('div');
+      row.className = 'ctx-colors-row';
+      BandChart.TAG_COLORS.forEach((col) => {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = `color-dot ${col === curColor ? 'is-active' : ''}`;
+        dot.style.background = col;
+        dot.title = col;
+        dot.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          closeContextMenu();
+          onPick(col);
+        });
+        row.appendChild(dot);
+      });
+      contextMenuEl.appendChild(row);
+    }
+
+    function appendContextRepeatSection(barIdx, currentRepeatItem = null) {
+      const lbl = document.createElement('div');
+      lbl.className = 'ctx-section-label';
+      lbl.textContent = currentRepeatItem ? '🔁 切換此反覆記號' : `🔁 第 ${barIdx + 1} 小節加入反覆記號`;
+      contextMenuEl.appendChild(lbl);
+
+      const grid = document.createElement('div');
+      grid.className = 'ctx-repeat-grid';
+      const quickReps = [
+        { id: 'repeat-start', short: '||:' },
+        { id: 'repeat-end', short: ':||' },
+        { id: 'repeat-both', short: ':||:' },
+        { id: 'double-bar', short: '||' },
+        { id: 'final-bar', short: '||]' },
+        { id: 'volta-1', short: '1.' },
+        { id: 'volta-2', short: '2.' },
+        { id: 'segno', short: 'Segno' },
+        { id: 'coda', short: 'Coda' },
+        { id: 'to-coda', short: 'ToCoda' },
+        { id: 'ds', short: 'D.S.' },
+        { id: 'fine', short: 'Fine' },
+      ];
+      quickReps.forEach((rep) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ctx-rep-btn';
+        b.textContent = rep.short;
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          closeContextMenu();
+          if (currentRepeatItem && currentRepeatItem.type === 'repeat' && !rep.id.startsWith('volta-')) {
+            store.updateElement(currentRepeatItem.id, { signId: rep.id });
+          } else if (currentRepeatItem && currentRepeatItem.type === 'volta' && rep.id.startsWith('volta-')) {
+            store.updateElement(currentRepeatItem.id, { label: rep.short });
+          } else {
+            placeRepeatSignInBar(barIdx, rep);
+          }
+        });
+        grid.appendChild(b);
+      });
+      contextMenuEl.appendChild(grid);
+    }
+
     function openContextMenu(item, clientX, clientY) {
       const actions = [];
+      const layout = BandChart.computePageLayout(store.state.song);
+      const itemBarIdx = BandChart.findNearestBarIndexForCoords(layout, item.x, item.y);
       if (item.type === 'sixteenth') {
         const currentShow =
           item.showNumbers !== undefined ? item.showNumbers : Boolean(store.state.settings.showPatternNumbers);
@@ -900,9 +1006,7 @@
         actions.push({
           label: '🎹 編輯和弦與拍點節奏...',
           onClick: () => {
-            const layout = BandChart.computePageLayout(store.state.song);
-            const bIdx = BandChart.findNearestBarIndexForCoords(layout, item.x, item.y);
-            openChordRhythmModal(bIdx, null);
+            openChordRhythmModal(itemBarIdx, null);
           },
         });
         actions.push({
@@ -915,6 +1019,12 @@
           label: '編輯文字 / 內容',
           onClick: () => editor.openInlineEditExisting(item),
         });
+        if (item.type === 'volta') {
+          actions.push({
+            label: `跨小節長度：${item.spanBars || 1} → ${(Number(item.spanBars || 1) % 4) + 1} 小節`,
+            onClick: () => store.updateElement(item.id, { spanBars: (Number(item.spanBars || 1) % 4) + 1 }),
+          });
+        }
         actions.push({ sep: true });
       }
 
@@ -947,6 +1057,21 @@
         });
         contextMenuEl.appendChild(btn);
       });
+
+      const sepColor = document.createElement('div');
+      sepColor.className = 'ctx-sep';
+      contextMenuEl.appendChild(sepColor);
+      appendContextColorSection(item.color || '#111827', (col) => {
+        store.updateElement(item.id, { color: col });
+      });
+
+      const sepRep = document.createElement('div');
+      sepRep.className = 'ctx-sep';
+      contextMenuEl.appendChild(sepRep);
+      appendContextRepeatSection(
+        itemBarIdx,
+        item.type === 'repeat' || item.type === 'volta' ? item : null
+      );
 
       contextMenuEl.classList.remove('hidden');
       const rect = contextMenuEl.getBoundingClientRect();
@@ -1040,9 +1165,14 @@
     function commitChordRhythmModalChords(barIdx, chordRhythmPattern = null, valuesOverride = null, recordHistory = true) {
       const { left, rowTop, barWidth } = getBarGeometry(barIdx);
       const { eighthEls, allChordEls } = getEighthChordsForBar(barIdx);
-      const values = Array.isArray(valuesOverride)
+      const values = (Array.isArray(valuesOverride)
         ? valuesOverride.slice(0, 8).map((v) => String(v || '').trim())
-        : crChordInputs.map((inp) => (inp ? inp.value.trim() : ''));
+        : crChordInputs.map((inp) => (inp ? inp.value.trim() : ''))
+      ).map((v) => {
+        if (!v) return '';
+        if (BandChart.ChordInput && !BandChart.ChordInput.isValidChordText(v)) return '';
+        return BandChart.ChordInput ? BandChart.ChordInput.normalizeChordText(v) : v;
+      });
       const hasRhythmHits = Array.isArray(chordRhythmPattern) && chordRhythmPattern.some(Boolean);
       const hasAnyChord = values.some(Boolean);
       if (hasRhythmHits && !hasAnyChord) {
@@ -1399,6 +1529,10 @@
       const lineup = store.state.song.lineup || BandChart.DEFAULT_INSTRUMENTS;
       const actions = [
         {
+          label: `🎛️ 開啟第 ${barIdx + 1} 小節編排彈窗...`,
+          onClick: () => openBarHubModal(barIdx),
+        },
+        {
           label: `▶ 從第 ${barIdx + 1} 小節開始播放`,
           onClick: () => {
             editor.setStartBarIndex(barIdx);
@@ -1478,6 +1612,22 @@
           });
           row.appendChild(btns);
           contextMenuEl.appendChild(row);
+        });
+      }
+
+      const sepRep = document.createElement('div');
+      sepRep.className = 'ctx-sep';
+      contextMenuEl.appendChild(sepRep);
+      appendContextRepeatSection(barIdx, null);
+
+      const barEls = store.getActivePage().elements.filter((el) => isElementInBar(el, barIdx));
+      if (barEls.length > 0) {
+        const sepCol = document.createElement('div');
+        sepCol.className = 'ctx-sep';
+        contextMenuEl.appendChild(sepCol);
+        appendContextColorSection(barEls[0].color || '#111827', (col) => {
+          store.updateElementsBatch(barEls.map((el) => ({ id: el.id, patch: { color: col } })));
+          showToast(`已將第 ${barIdx + 1} 小節內元件顏色改為指定色彩`);
         });
       }
 
@@ -2440,7 +2590,7 @@
         bottomDockSubtitle.textContent =
           melMode === 'chord'
             ? '按壓和弦：單點為短音、按住向右拖曳（或 Shift+點擊）可拉長音條；點拍點字切 32 分'
-            : '彈旋律線模式：簡譜旋律線（點拍點字切 32 分）';
+            : '卓著簡譜旋律線：「—」延音、「0」休止、下方底線自動標示 8/16/32 分（點拍點字切 32 分）';
 
         const presetHtml =
           melMode === 'chord'
@@ -2455,6 +2605,7 @@
             : `
               <button type="button" class="btn btn-xs dock-mel-preset" data-preset="arp">分解和弦</button>
               <button type="button" class="btn btn-xs dock-mel-preset" data-preset="scale">音階</button>
+              <button type="button" class="btn btn-xs dock-mel-preset" data-preset="half-notes">卓著二分(1 - 5 -)</button>
               <button type="button" class="btn btn-xs dock-mel-preset" data-preset="clear">清空</button>
             `;
 
@@ -2468,7 +2619,17 @@
           <button type="button" id="dock-mel-preview" class="btn btn-xs btn-primary">▶ 試聽</button>
         `;
 
-        bottomDockBody.innerHTML = `<div id="dock-mel-grid-wrap">${
+        const dockZhuozhuoHtml =
+          melMode === 'melody'
+            ? `<div class="zhuozhuo-preview-bar"><span>卓著簡譜預覽</span>${BandChart.SVG.renderZhuozhuoBarMelodySVG(melPat, {
+                width: 240,
+                height: 30,
+                fontSize: 12,
+                color: selected.color || '#1c4e5e',
+              })}</div>`
+            : '';
+
+        bottomDockBody.innerHTML = `${dockZhuozhuoHtml}<div id="dock-mel-grid-wrap">${
           melMode === 'chord'
             ? buildChordCompGridHTML(compPat, dockMelodyCompSplit32)
             : buildMelodyNotesGridHTML(melPat, dockMelodySplit32)
@@ -2510,6 +2671,8 @@
               p[16] = '1'; p[20] = '5'; p[24] = "1'"; p[28] = '5';
             } else if (btn.dataset.preset === 'scale') {
               ['1', '2', '3', '4', '5', '6', '7', "1'"].forEach((n, idx) => (p[idx * 4] = n));
+            } else if (btn.dataset.preset === 'half-notes') {
+              p[0] = '1'; p[8] = '-'; p[16] = '5'; p[24] = '-';
             }
             dockMelodySplit32 = createDefaultSplit32();
             store.updateElement(selected.id, { melodyMode: 'melody', melodyPattern: p });
@@ -2615,19 +2778,41 @@
         bottomDockRenderKey = `bar:${activeBar}`;
 
         const chordInputEls = Array.from(bottomDockBody.querySelectorAll('.dock-cr-chord-input'));
-        const readChordInputs = () => chordInputEls.map((inp) => inp.value.trim());
+        const readChordInputs = () =>
+          chordInputEls.map((inp) => {
+            const v = inp.value.trim();
+            if (!v) return '';
+            if (BandChart.ChordInput && !BandChart.ChordInput.isValidChordText(v)) return '';
+            return BandChart.ChordInput ? BandChart.ChordInput.normalizeChordText(v) : v;
+          });
 
         let typedHistoryPushed = false;
         chordInputEls.forEach((inp) => {
-          inp.addEventListener('focus', () => {
-            typedHistoryPushed = false;
-          });
-          inp.addEventListener('input', () => {
+          const syncDockChord = () => {
             if (!typedHistoryPushed) {
               store.pushHistory();
               typedHistoryPushed = true;
             }
             commitChordRhythmModalChords(activeBar, hasSavedCustomRhythm ? currentRhythm : null, readChordInputs(), false);
+          };
+
+          BandChart.ChordUI?.attachChordAutocomplete(inp, {
+            getKey: () => store.state.song.key,
+            getNotation: () => selChordNotation.value,
+            onSelect: () => syncDockChord(),
+            onInvalid: (bad) => showToast(`「${bad}」不是有效的和弦（支援級數如 1、1maj7 或英文如 C、Gm7）`),
+            onRevert: () => syncDockChord(),
+          });
+
+          inp.addEventListener('focus', () => {
+            typedHistoryPushed = false;
+          });
+          inp.addEventListener('input', () => {
+            const raw = inp.value.trim();
+            if (raw && BandChart.ChordInput && !BandChart.ChordInput.isValidChordText(raw)) {
+              return; // 防呆：不合法符號暫時阻擋寫入譜面
+            }
+            syncDockChord();
           });
           inp.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') inp.blur();
@@ -2926,10 +3111,12 @@
     // Initialize Editor
     editor = new BandChart.Editor.ChartEditor(sheetMount, store, handwriting, () => updateUI());
     editor.onContextMenu = (item, x, y) => openContextMenu(item, x, y);
-    editor.onBarContextMenu = (barIdx) => openBarHubModal(barIdx);
+    editor.onBarContextMenu = (barIdx, x, y) => openBarContextMenu(barIdx, x, y);
     editor.onOpenBarHub = (barIdx) => focusBarInDock(barIdx, true);
     editor.onPasteToBar = (barIdx) => pasteClipboardToBar(barIdx);
     editor.onRequestEditInstrument = (item) => focusInstrumentInDock(item, { expand: true });
+    editor.getChordNotation = () => selChordNotation.value;
+    editor.onInvalidChord = (bad) => showToast(`「${bad}」不是有效和弦，已自動略過（請輸入如 1、1maj7 或 C、Gm7）`);
     editor.onStartBarChange = (idx) => {
       btnPlayStart.textContent = `起點: 第${idx + 1}小節`;
     };
@@ -3441,7 +3628,15 @@
       );
     })();
 
-    // Chord Rhythm Modal Events
+    // Chord Rhythm Modal Events + Smart Autocomplete
+    crChordInputs.forEach((inp) => {
+      BandChart.ChordUI?.attachChordAutocomplete(inp, {
+        getKey: () => store.state.song.key,
+        getNotation: () => selChordNotation.value,
+        onInvalid: (bad) => showToast(`「${bad}」不是有效的和弦格式`),
+      });
+    });
+
     chordRhythmGridWrap.addEventListener('click', (e) => {
       const stepBtn = e.target.closest('.seq-step-btn');
       if (stepBtn) {
@@ -3777,11 +3972,130 @@
       }
     });
 
+    function convertHandwritingStrokesToElements(onlyIds = null) {
+      const page = store.getActivePage();
+      const targetStrokes = Array.isArray(onlyIds) && onlyIds.length > 0
+        ? page.strokes.filter((s) => onlyIds.includes(s.id) && !s.isHighlighter)
+        : page.strokes.filter((s) => !s.isHighlighter);
+      if (targetStrokes.length === 0) {
+        if (!onlyIds) showToast('目前頁面上沒有可辨識的鉛筆手寫筆跡');
+        return;
+      }
+
+      const clusters = BandChart.Handwriting.recognizeStrokesClusters(targetStrokes);
+      if (!clusters || clusters.length === 0) return;
+
+      const layout = BandChart.computePageLayout(store.state.song);
+      const newEls = [];
+      const consumedStrokeIds = new Set();
+      const labels = [];
+
+      clusters.forEach((c) => {
+        const text = String(c.text || '').trim();
+        if (!text) return;
+        const barIdx = BandChart.findNearestBarIndexForCoords(layout, c.box.cx, c.box.cy);
+        const barObj = layout.bars[barIdx];
+        c.strokeIds.forEach((sid) => consumedStrokeIds.add(sid));
+        labels.push(text);
+
+        // Big X covering bar -> skip-bar
+        if (text === 'X' && barObj && c.box.w >= barObj.width * 0.4 && c.box.h >= barObj.height * 0.4) {
+          newEls.push({
+            type: 'skip-bar',
+            spanBars: 1,
+            color: '#111827',
+            x: barObj.left,
+            y: barObj.top,
+          });
+          return;
+        }
+
+        const isNearTopLine = barObj && c.box.cy <= barObj.top + 16;
+        const isChord = BandChart.ChordInput?.isValidChordText(text) && text !== '-';
+        if (isChord && (isNearTopLine || /[A-G]|maj|m7|sus|dim|aug|\//.test(text))) {
+          const norm = BandChart.ChordInput.normalizeChordText(text);
+          newEls.push({
+            type: 'chord',
+            text: norm,
+            x: Math.round(c.x * 10) / 10,
+            y: barObj && isNearTopLine ? Math.round((barObj.top - 10) * 10) / 10 : Math.round(c.y * 10) / 10,
+            fontSize: 17,
+            color: '#111827',
+            bold: true,
+          });
+        } else if (/^[1-7]$/.test(text) && barObj && c.box.cy > barObj.top + 16) {
+          newEls.push({
+            type: 'jianpu',
+            text,
+            x: Math.round(c.box.cx * 10) / 10,
+            y: Math.round(c.box.cy * 10) / 10,
+            color: '#111827',
+            scale: 1,
+          });
+        } else {
+          newEls.push({
+            type: 'expression',
+            text,
+            x: Math.round(c.x * 10) / 10,
+            y: Math.round(c.y * 10) / 10,
+            color: '#111827',
+          });
+        }
+      });
+
+      if (newEls.length === 0) return;
+
+      store.pushHistory();
+      const activePage = store.getActivePage();
+      activePage.strokes = activePage.strokes.filter((s) => !consumedStrokeIds.has(s.id));
+      newEls.forEach((d) => {
+        activePage.elements.push({ id: BandChart.uid('el'), ...d });
+      });
+      store.notify('elements');
+      handwriting.render();
+      showToast(`已辨識手寫為：「${labels.join('、')}」（按 ↩ 復原可還原筆跡）`);
+    }
+
+    handwriting.autoRecognize = Boolean(chkHwAutoRecognize && chkHwAutoRecognize.checked);
+    handwriting.onRecognizeBurst = (ids) => convertHandwritingStrokesToElements(ids);
+    if (chkHwAutoRecognize) {
+      chkHwAutoRecognize.addEventListener('change', () => {
+        handwriting.autoRecognize = chkHwAutoRecognize.checked;
+        showToast(handwriting.autoRecognize ? '已開啟自動辨識手寫為文字' : '已關閉自動辨識（可手動按辨識按鈕）');
+      });
+    }
+    if (btnHwRecognizeNow) {
+      btnHwRecognizeNow.addEventListener('click', () => convertHandwritingStrokesToElements(null));
+    }
+
     // Inspector Events
+    BandChart.ChordUI?.attachChordAutocomplete(inspText, {
+      isEnabled: () => editor.getSelectedElement()?.type === 'chord',
+      getKey: () => store.state.song.key,
+      getNotation: () => selChordNotation.value,
+      onSelect: (chosen) => {
+        const sel = editor.getSelectedElement();
+        if (sel && sel.type === 'chord') store.updateElement(sel.id, { text: chosen });
+      },
+      onInvalid: (bad) => {
+        const sel = editor.getSelectedElement();
+        if (sel && sel.type === 'chord') {
+          showToast(`「${bad}」不是有效的和弦格式`);
+        }
+      },
+      onRevert: (prev) => {
+        const sel = editor.getSelectedElement();
+        if (sel && sel.type === 'chord') store.updateElement(sel.id, { text: prev }, false);
+      },
+    });
+
     inspText.addEventListener('input', (e) => {
       const sel = editor.getSelectedElement();
       if (!sel) return;
       const val = e.target.value;
+      if (sel.type === 'chord' && val.trim() && BandChart.ChordInput && !BandChart.ChordInput.isValidChordText(val.trim())) {
+        return; // 防呆：避免無效和弦字元即時寫入
+      }
       if (sel.type === 'volta') store.updateElement(sel.id, { label: val }, false);
       else if (sel.type === 'modulation') store.updateElement(sel.id, { keyText: val }, false);
       else store.updateElement(sel.id, { text: val }, false);

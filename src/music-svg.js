@@ -109,9 +109,15 @@
     return { accidental, digit, octave: Math.max(-2, Math.min(2, octave)) };
   }
 
-  function renderJianpuGlyphSVG(rawToken, cx, digitBaselineY, color = '#111827', fontSize = 13) {
+  function renderJianpuGlyphSVG(rawToken, cx, digitBaselineY, color = '#111827', fontSize = 13, lowDotOffset = 0) {
     const parsed = parseJianpuToken(rawToken);
     if (!parsed) return '';
+
+    if (parsed.digit === '-') {
+      const dashW = fontSize * 0.62;
+      const y = digitBaselineY - fontSize * 0.34;
+      return `<line x1="${cx - dashW / 2}" y1="${y}" x2="${cx + dashW / 2}" y2="${y}" stroke="${color}" stroke-width="${Math.max(1.5, fontSize * 0.14)}" stroke-linecap="round"/>`;
+    }
 
     let out = '';
     if (parsed.accidental) {
@@ -124,16 +130,16 @@
     // High octave dots above digit
     if (parsed.octave > 0) {
       for (let i = 0; i < parsed.octave; i++) {
-        const dy = digitBaselineY - fontSize * 0.88 - i * 3.6;
-        out += `<circle cx="${cx}" cy="${dy}" r="1.45" fill="${color}"/>`;
+        const dy = digitBaselineY - fontSize * 0.88 - i * 3.2;
+        out += `<circle cx="${cx}" cy="${dy}" r="1.35" fill="${color}"/>`;
       }
     }
 
-    // Low octave dots below digit
+    // Low octave dots below digit (and below any rhythm underlines in Zhuozhuo notation)
     if (parsed.octave < 0) {
       for (let i = 0; i < Math.abs(parsed.octave); i++) {
-        const dy = digitBaselineY + 3.4 + i * 3.6;
-        out += `<circle cx="${cx}" cy="${dy}" r="1.45" fill="${color}"/>`;
+        const dy = digitBaselineY + 3.2 + lowDotOffset + i * 3.2;
+        out += `<circle cx="${cx}" cy="${dy}" r="1.35" fill="${color}"/>`;
       }
     }
 
@@ -472,11 +478,136 @@
     </svg>`;
   }
 
+  /**
+   * Converts a 16/32-step melody roll array into Taiwan Zhuozhuo (卓著簡譜) per-beat tokens:
+   * - Quarter note: 0 underlines, '-' for half/whole dash extension, '0' for rest
+   * - 8th notes: 1 underline below digits
+   * - 16th notes: 2 underlines below digits (handles dotted-8th+16th, 8th+16th+16th, etc.)
+   * - 32nd notes: 3 underlines below digits
+   */
+  function convertMelodyPatternToZhuozhuo(patternInput, beats = 4) {
+    const arr = Array.isArray(patternInput) ? patternInput : [];
+    const steps32 = new Array(32).fill(null);
+    if (arr.length >= 32) {
+      for (let i = 0; i < 32; i++) if (arr[i]) steps32[i] = String(arr[i]).trim();
+    } else {
+      for (let i = 0; i < Math.min(16, arr.length); i++) if (arr[i]) steps32[i * 2] = String(arr[i]).trim();
+    }
+
+    const outBeats = [];
+    for (let b = 0; b < beats; b++) {
+      const s = steps32.slice(b * 8, b * 8 + 8);
+      const has32 = [1, 3, 5, 7].some((i) => Boolean(s[i]));
+      const has16 = [2, 6].some((i) => Boolean(s[i]));
+      const has8 = Boolean(s[4]);
+
+      if (!has32 && !has16 && !has8) {
+        const tok = s[0] || '0';
+        outBeats.push([{ token: tok, lines: 0, dotted: false }]);
+      } else if (has32) {
+        const items = [];
+        for (let k = 0; k < 8; k++) {
+          items.push({ token: s[k] || '0', lines: 3, dotted: false });
+        }
+        outBeats.push(items);
+      } else if (has16) {
+        const t0 = s[0];
+        const t1 = s[2];
+        const t2 = s[4];
+        const t3 = s[6];
+        // Dotted-8th + 16th (note at 0, '-' or null at 2 & 4, note at 6)
+        if (t0 && (!t1 || t1 === '-') && (!t2 || t2 === '-') && t3) {
+          outBeats.push([
+            { token: t0, lines: 1, dotted: true },
+            { token: t3, lines: 2, dotted: false },
+          ]);
+        } else if (t0 && (!t1 || t1 === '-') && t2 && t3) {
+          // 8th + two 16ths
+          outBeats.push([
+            { token: t0, lines: 1, dotted: false },
+            { token: t2, lines: 2, dotted: false },
+            { token: t3, lines: 2, dotted: false },
+          ]);
+        } else if (t0 && t1 && t2 && (!t3 || t3 === '-')) {
+          // two 16ths + 8th
+          outBeats.push([
+            { token: t0, lines: 2, dotted: false },
+            { token: t1, lines: 2, dotted: false },
+            { token: t2, lines: 1, dotted: false },
+          ]);
+        } else {
+          outBeats.push([
+            { token: t0 || '0', lines: 2, dotted: false },
+            { token: t1 || '0', lines: 2, dotted: false },
+            { token: t2 || '0', lines: 2, dotted: false },
+            { token: t3 || '0', lines: 2, dotted: false },
+          ]);
+        }
+      } else {
+        outBeats.push([
+          { token: s[0] || '0', lines: 1, dotted: false },
+          { token: s[4] || '0', lines: 1, dotted: false },
+        ]);
+      }
+    }
+    return outBeats;
+  }
+
+  function renderZhuozhuoBarMelodySVG(patternInput, options = {}) {
+    const beats = Math.max(1, Math.min(6, Number(options.beats) || 4));
+    const width = Math.max(84, Number(options.width) || 106);
+    const height = Math.max(20, Number(options.height) || 26);
+    const color = options.color || '#111827';
+    const fontSize = Math.max(8.5, Math.min(13, Number(options.fontSize) || 10.5));
+    const beatGroups = convertMelodyPatternToZhuozhuo(patternInput, beats);
+
+    const beatW = (width - 4) / beats;
+    const baselineY = Math.round(height * 0.56);
+    let svgBody = '';
+
+    beatGroups.forEach((items, bIdx) => {
+      const bx = 2 + bIdx * beatW;
+      const n = items.length;
+      const slotW = beatW / n;
+
+      // Draw continuous underline runs for lines >= 1, 2, 3 across adjacent items sharing at least level `lvl`
+      for (let lvl = 1; lvl <= 3; lvl++) {
+        let runStart = null;
+        for (let k = 0; k <= n; k++) {
+          const active = k < n && items[k].lines >= lvl && items[k].token !== '-';
+          if (active && runStart === null) {
+            runStart = k;
+          } else if (!active && runStart !== null) {
+            const x1 = bx + runStart * slotW + 1.5;
+            const x2 = bx + k * slotW - 1.5;
+            const y = baselineY + 1.8 + (lvl - 1) * 2.4;
+            svgBody += `<line x1="${x1.toFixed(1)}" y1="${y.toFixed(1)}" x2="${Math.max(x1 + 3, x2).toFixed(1)}" y2="${y.toFixed(1)}" stroke="${color}" stroke-width="1.15" stroke-linecap="butt"/>`;
+            runStart = null;
+          }
+        }
+      }
+
+      items.forEach((it, k) => {
+        const cx = bx + (k + 0.5) * slotW;
+        const lowDotOff = it.lines > 0 ? it.lines * 2.4 : 0;
+        const effSize = n >= 4 ? Math.max(8, fontSize * 0.86) : fontSize;
+        svgBody += renderJianpuGlyphSVG(it.token, cx, baselineY, color, effSize, lowDotOff);
+        if (it.dotted) {
+          svgBody += `<circle cx="${(cx + effSize * 0.48).toFixed(1)}" cy="${(baselineY - 2).toFixed(1)}" r="1.2" fill="${color}"/>`;
+        }
+      });
+    });
+
+    return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg" aria-label="卓著簡譜旋律">${svgBody}</svg>`;
+  }
+
   BandChart.SVG = {
     renderRestSVG,
     renderSixteenthPatternSVG,
     renderRepeatSignSVG,
     renderStandaloneJianpuSVG,
+    convertMelodyPatternToZhuozhuo,
+    renderZhuozhuoBarMelodySVG,
     renderSkipBarSVG,
     renderTempoFeelSVG,
     renderHairpinSVG,

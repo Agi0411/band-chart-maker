@@ -54,7 +54,7 @@
     { id: 'kb', label: 'KB', title: 'KB 電鋼琴', color: '#0284c7' },
     { id: 'eg', label: 'EG', title: 'EG 電吉他', color: '#d97706' },
     { id: 'ag', label: 'AG', title: 'AG 木吉他', color: '#059669' },
-    { id: 'bass', label: 'Ba', title: 'Ba / Bass 貝斯', color: '#374151' },
+    { id: 'bass', label: 'Bs', title: 'Bs / Bass 貝斯', color: '#374151' },
   ];
 
   BandChart.BAND_CUE_TAGS = [
@@ -100,7 +100,7 @@
   ];
 
   BandChart.MELODY_ROLL_NOTES = [
-    "3'", "2'", "1'", '7', '6', '5', '4', '3', '2', '1', '7.', '6.', '5.',
+    "3'", "2'", "1'", '7', '6', '5', '4', '3', '2', '1', '7.', '6.', '5.', '-', '0',
   ];
 
   BandChart.REST_TYPES = [
@@ -336,7 +336,7 @@
     } else if (/^dr(\b|\s*:)/i.test(baseLabel) || baseLower === 'drum' || baseLower === 'drums' || baseLower.includes('鼓')) {
       kind = 'drum';
       key = 'dr';
-    } else if (baseLower === 'ba' || baseLower === 'bass' || baseLower.includes('貝斯')) kind = 'bass';
+    } else if (baseLower === 'bs' || baseLower === 'ba' || baseLower === 'bass' || baseLower.includes('貝斯')) kind = 'bass';
     else if (baseLower === 'pi' || baseLower === 'piano' || baseLower.includes('鋼琴')) kind = 'piano';
     else if (baseLower === 'kb' || baseLower === 'key' || baseLower === 'keyboard' || baseLower.includes('合成')) kind = 'kb';
     else if (baseLower === 'pad' || baseLower.includes('鋪底')) kind = 'pad';
@@ -487,5 +487,314 @@
     }
 
     return timeline;
+  };
+
+  // Strict Chord Validation & Smart Chord Suggestions (Degree / Roman / Letter)
+  const CHORD_VALID_RE =
+    /^(?:N\.?C\.?|%|(?:[#b♯♭]?(?:(?:[A-Ga-g])|(?:VII|III|VI|IV|II|V|I)(?![A-Za-z])|[1-7])(?:maj7|maj9|maj11|maj13|maj|min7|min9|min|mMaj7|mmaj7|m7b5|m7|m9|m11|m13|m6|m|7sus4|7sus2|9sus4|sus4|sus2|dim7|dim|aug7|aug|add9|add11|add2|add4|6\/9|6|7|9|11|13|5|△7|△|ø7|ø|\+)?(?:[b#](?:5|9|11|13))?(?:\((?:b5|#5|b9|#9|#11|b13|add9|9)\))?(?:\/[#b♯♭]?(?:[A-Ga-g]|VII|III|VI|IV|II|V|I|[1-7]))?))$/;
+
+  const DEGREE_FAMILY = [
+    { suffix: '', desc: '大三和弦' },
+    { suffix: 'maj7', desc: '大七和弦' },
+    { suffix: '7', desc: '屬七和弦' },
+    { suffix: 'm7', desc: '小七和弦' },
+    { suffix: 'm', desc: '小三和弦' },
+    { suffix: 'sus4', desc: '掛留四 (sus4)' },
+    { suffix: '7sus4', desc: '屬七掛四' },
+    { suffix: 'add9', desc: '加九和弦' },
+    { suffix: '6', desc: '大六和弦' },
+    { suffix: '9', desc: '屬九和弦' },
+    { suffix: 'm9', desc: '小九和弦' },
+    { suffix: 'm7b5', desc: '半減七' },
+    { suffix: 'dim7', desc: '減七和弦' },
+    { suffix: 'aug', desc: '增三和弦' },
+    { suffix: 'sus2', desc: '掛留二 (sus2)' },
+  ];
+
+  const DIATONIC_ORDER_ARABIC = ['1', '2m', '3m', '4', '5', '6m', '1maj7', '4maj7', '57', '6m7', '1/3', '4/5', '5/7'];
+  const SLASH_BASS_NUM = ['3', '5', '7', 'b7', '2', '4', '6', '1'];
+  const SLASH_BASS_ROMAN = ['III', 'V', 'VII', 'bVII', 'II', 'IV', 'VI', 'I'];
+  const SLASH_BASS_LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'F#', 'Bb', 'Eb'];
+
+  function normalizeChordText(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return '';
+    s = s.replace(/♯/g, '#').replace(/♭/g, 'b');
+    // Normalize lowercase note letters e.g. cm7 -> Cm7, c/e -> C/E
+    s = s.replace(/^([#b]?)([a-g])/, (_m, acc, letCh) => `${acc}${letCh.toUpperCase()}`);
+    s = s.replace(/\/([#b]?)([a-g])$/, (_m, acc, letCh) => `/${acc}${letCh.toUpperCase()}`);
+    return s;
+  }
+
+  function isValidChordText(raw) {
+    const s = normalizeChordText(raw);
+    if (!s) return true; // empty clears slot
+    return CHORD_VALID_RE.test(s);
+  }
+
+  function getChordSuggestions(raw, _keyStr = 'C', notationMode = 'arabic') {
+    const q = normalizeChordText(raw);
+    if (!q) {
+      const list = notationMode === 'roman'
+        ? ['I', 'IIm', 'IIIm', 'IV', 'V', 'VIm', 'Imaj7', 'IVmaj7', 'V7', 'I/III', 'IV/V', 'V/VII']
+        : DIATONIC_ORDER_ARABIC;
+      return list.map((c) => ({ chord: c, desc: '常用順階和弦' }));
+    }
+
+    const slashIdx = q.indexOf('/');
+    if (slashIdx > 0) {
+      const head = q.slice(0, slashIdx);
+      const tail = q.slice(slashIdx + 1);
+      if (!isValidChordText(head)) return [];
+      const isNum = /^[#b]?[1-7]/.test(head);
+      const isRom = /^[#b]?(VII|III|VI|IV|II|V|I)/.test(head);
+      const pool = isNum ? SLASH_BASS_NUM : isRom ? SLASH_BASS_ROMAN : SLASH_BASS_LETTERS;
+      return pool
+        .filter((b) => !tail || b.toLowerCase().startsWith(tail.toLowerCase()))
+        .map((b) => ({ chord: `${head}/${b}`, desc: '轉位低音' }));
+    }
+
+    const numMatch = q.match(/^([#b]?[1-7])(.*)$/);
+    if (numMatch) {
+      const root = numMatch[1];
+      const typedSuffix = numMatch[2];
+      const degNum = Number(root.replace(/^[#b]/, ''));
+      // Put degree-natural defaults first (e.g., 2->2m/2m7, 5->5/57, 1->1/1maj7/17/1m7)
+      let ordered = [...DEGREE_FAMILY];
+      if (degNum === 2 || degNum === 3 || degNum === 6) {
+        ordered.sort((a, b) => {
+          const score = (x) => (x.suffix === 'm' ? 0 : x.suffix === 'm7' ? 1 : x.suffix === '' ? 2 : 5);
+          return score(a) - score(b);
+        });
+      } else if (degNum === 5) {
+        ordered.sort((a, b) => {
+          const score = (x) => (x.suffix === '' ? 0 : x.suffix === '7' ? 1 : x.suffix === 'sus4' ? 2 : x.suffix === '7sus4' ? 3 : 5);
+          return score(a) - score(b);
+        });
+      }
+      const baseList = ordered.map((item) => ({ chord: `${root}${item.suffix}`, desc: item.desc }));
+      // Add common slash inversions for this degree
+      baseList.push(
+        { chord: `${root}/${degNum === 1 ? '3' : degNum === 4 ? '5' : degNum === 5 ? '7' : String(((degNum + 1) % 7) + 1)}`, desc: '三音轉位' },
+        { chord: `${root}/${String(((degNum + 3) % 7) + 1)}`, desc: '五音轉位' }
+      );
+      if (!typedSuffix) return baseList;
+      return baseList.filter((item) => item.chord.slice(root.length).toLowerCase().startsWith(typedSuffix.toLowerCase()));
+    }
+
+    const romMatch = q.match(/^([#b]?(?:VII|III|VI|IV|II|V|I))(.*)$/);
+    if (romMatch) {
+      const root = romMatch[1];
+      const typedSuffix = romMatch[2];
+      const list = DEGREE_FAMILY.map((item) => ({ chord: `${root}${item.suffix}`, desc: item.desc }));
+      return list.filter((item) => !typedSuffix || item.chord.slice(root.length).toLowerCase().startsWith(typedSuffix.toLowerCase()));
+    }
+
+    const letMatch = q.match(/^([A-G][#b]?)(.*)$/);
+    if (letMatch) {
+      const root = letMatch[1];
+      const typedSuffix = letMatch[2];
+      const list = DEGREE_FAMILY.map((item) => ({ chord: `${root}${item.suffix}`, desc: item.desc }));
+      return list.filter((item) => !typedSuffix || item.chord.slice(root.length).toLowerCase().startsWith(typedSuffix.toLowerCase()));
+    }
+
+    return [];
+  }
+
+  BandChart.ChordInput = {
+    isValidChordText,
+    normalizeChordText,
+    getChordSuggestions,
+  };
+
+  // Shared Chord Smart Autocomplete + Anti-Error Validation Helper
+  let activeChordMenuEl = null;
+  function closeActiveChordMenu() {
+    if (activeChordMenuEl && activeChordMenuEl.parentNode) {
+      activeChordMenuEl.remove();
+    }
+    activeChordMenuEl = null;
+  }
+
+  function attachChordAutocomplete(inputEl, options = {}) {
+    if (!inputEl || inputEl.dataset.chordAcBound) return;
+    inputEl.dataset.chordAcBound = '1';
+
+    let lastValidVal = normalizeChordText(inputEl.value || '');
+    let items = [];
+    let highlightIdx = -1;
+    let suppressBlur = false;
+
+    const getKey = () => (typeof options.getKey === 'function' ? options.getKey() : 'C');
+    const getNotation = () => (typeof options.getNotation === 'function' ? options.getNotation() : 'arabic');
+    const isActive = () => (typeof options.isEnabled === 'function' ? Boolean(options.isEnabled()) : true);
+
+    const updateValidationVisual = () => {
+      if (!isActive()) {
+        inputEl.classList.remove('is-invalid-chord');
+        inputEl.title = '';
+        return true;
+      }
+      const raw = inputEl.value.trim();
+      const ok = isValidChordText(raw);
+      inputEl.classList.toggle('is-invalid-chord', Boolean(raw) && !ok);
+      if (raw && !ok) {
+        inputEl.title = '請輸入有效和弦（如 1、1maj7、2m7 或 C、Gm7），不可輸入 += 等非和弦符號';
+      } else {
+        inputEl.title = '';
+      }
+      return ok;
+    };
+
+    const closeMenu = () => {
+      closeActiveChordMenu();
+      items = [];
+      highlightIdx = -1;
+    };
+
+    const renderMenu = () => {
+      closeActiveChordMenu();
+      if (!isActive()) return;
+      const val = inputEl.value.trim();
+      if (val && !isValidChordText(val) && getChordSuggestions(val, getKey(), getNotation()).length === 0) {
+        const warnMenu = document.createElement('div');
+        warnMenu.className = 'chord-suggest-menu is-error-menu';
+        warnMenu.innerHTML = `<div class="chord-suggest-err">⚠「${String(val).replace(/</g, '&lt;')}」不是有效和弦</div>`;
+        positionMenu(warnMenu);
+        document.body.appendChild(warnMenu);
+        activeChordMenuEl = warnMenu;
+        return;
+      }
+
+      const suggestions = getChordSuggestions(val, getKey(), getNotation()).slice(0, 12);
+      if (suggestions.length === 0) return;
+
+      items = suggestions;
+      if (highlightIdx >= items.length) highlightIdx = 0;
+
+      const menu = document.createElement('div');
+      menu.className = 'chord-suggest-menu';
+      suggestions.forEach((sug, idx) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = `chord-suggest-item ${idx === highlightIdx ? 'is-highlighted' : ''}`;
+        row.innerHTML = `<strong>${sug.chord}</strong><span>${sug.desc}</span>`;
+        row.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault();
+          suppressBlur = true;
+          pickSuggestion(sug.chord);
+          setTimeout(() => {
+            suppressBlur = false;
+          }, 0);
+        });
+        menu.appendChild(row);
+      });
+
+      positionMenu(menu);
+      document.body.appendChild(menu);
+      activeChordMenuEl = menu;
+    };
+
+    const positionMenu = (menu) => {
+      const rect = inputEl.getBoundingClientRect();
+      menu.style.minWidth = `${Math.max(158, Math.round(rect.width))}px`;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openUp = spaceBelow < 210 && rect.top > 200;
+      menu.style.left = `${Math.max(6, Math.min(window.innerWidth - 190, rect.left))}px`;
+      if (openUp) {
+        menu.style.bottom = `${window.innerHeight - rect.top + 4}px`;
+        menu.style.top = 'auto';
+      } else {
+        menu.style.top = `${rect.bottom + 4}px`;
+        menu.style.bottom = 'auto';
+      }
+    };
+
+    const pickSuggestion = (chordStr) => {
+      inputEl.value = chordStr;
+      lastValidVal = chordStr;
+      inputEl.classList.remove('is-invalid-chord');
+      closeMenu();
+      options.onSelect?.(chordStr);
+    };
+
+    inputEl.addEventListener('focus', () => {
+      lastValidVal = normalizeChordText(inputEl.value || '');
+      updateValidationVisual();
+      renderMenu();
+    });
+
+    inputEl.addEventListener('input', () => {
+      updateValidationVisual();
+      highlightIdx = -1;
+      renderMenu();
+    });
+
+    inputEl.addEventListener('keydown', (e) => {
+      if (!isActive()) return;
+      if (activeChordMenuEl && items.length > 0) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          highlightIdx = (highlightIdx + 1) % items.length;
+          renderMenu();
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          highlightIdx = highlightIdx <= 0 ? items.length - 1 : highlightIdx - 1;
+          renderMenu();
+          return;
+        }
+        if (e.key === 'Enter' && highlightIdx >= 0 && items[highlightIdx]) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          pickSuggestion(items[highlightIdx].chord);
+          return;
+        }
+      }
+      if (e.key === 'Escape') {
+        closeMenu();
+      } else if (e.key === 'Enter') {
+        const val = inputEl.value.trim();
+        if (val && !isValidChordText(val)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          options.onInvalid?.(val);
+          return;
+        }
+        if (val) {
+          const norm = normalizeChordText(val);
+          inputEl.value = norm;
+          lastValidVal = norm;
+        } else {
+          lastValidVal = '';
+        }
+        closeMenu();
+      }
+    });
+
+    inputEl.addEventListener('blur', () => {
+      if (suppressBlur) return;
+      closeMenu();
+      if (!isActive()) return;
+      const val = inputEl.value.trim();
+      if (val && !isValidChordText(val)) {
+        options.onInvalid?.(val);
+        inputEl.value = lastValidVal;
+        inputEl.classList.remove('is-invalid-chord');
+        options.onRevert?.(lastValidVal);
+      } else {
+        const norm = normalizeChordText(val);
+        if (val && norm !== val) inputEl.value = norm;
+        lastValidVal = norm;
+      }
+    });
+
+    return { closeMenu, updateValidationVisual };
+  }
+
+  BandChart.ChordUI = {
+    attachChordAutocomplete,
+    closeActiveChordMenu,
   };
 })(window);

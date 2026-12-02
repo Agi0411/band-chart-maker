@@ -18,7 +18,7 @@
     s = s.replace(/\s+(in|only|out)$/i, '').trim();
     if (s === 'roll cymbal' || s === 'rc') return 'roll-cymbal';
     if (s === 'crossstick' || s === 'cross stick' || /^dr(\b|\s*:)/.test(s) || s.includes('drum')) return 'drum';
-    if (s === 'ba' || s.includes('bass')) return 'bass';
+    if (s === 'bs' || s === 'ba' || s.includes('bass')) return 'bass';
     if (s === 'pi' || s.includes('piano')) return 'piano';
     if (s === 'kb' || s.includes('key')) return 'kb';
     if (s === 'pd' || s.includes('pad')) return 'pad';
@@ -895,6 +895,48 @@
       }
     }
 
+    extractMelodySpans(pattern, totalSteps32 = 32) {
+      if (!Array.isArray(pattern) || pattern.length === 0) return [];
+      const mult = pattern.length >= 32 ? 1 : 2;
+      const tokens = new Array(totalSteps32).fill(null);
+      for (let s = 0; s < pattern.length; s++) {
+        const st32 = s * mult;
+        if (st32 >= totalSteps32) break;
+        if (pattern[s]) tokens[st32] = String(pattern[s]).trim();
+      }
+      const events = [];
+      let i = 0;
+      while (i < totalSteps32) {
+        const tok = tokens[i];
+        if (!tok || tok === '-' || tok === '0') {
+          i++;
+          continue;
+        }
+        let end = i + 1;
+        // Extend duration across trailing '-' dash beats or implicit beat grid up to next note/rest
+        let hasDash = false;
+        while (end < totalSteps32) {
+          const nt = tokens[end];
+          if (nt === '-') {
+            hasDash = true;
+            // Extend through the rest of this beat (next beat boundary = Math.ceil((end + 1) / 8) * 8)
+            const beatEnd = Math.min(totalSteps32, Math.floor(end / 8) * 8 + 8);
+            end++;
+            while (end < beatEnd && (!tokens[end] || tokens[end] === '-')) end++;
+            continue;
+          }
+          if (nt) break; // next note or explicit '0' rest stops hold
+          if (hasDash) break;
+          // Standard single-hit slot gap before next note (capped cleanly later)
+          end++;
+        }
+        const span = hasDash ? end - i : Math.min(4, end - i);
+        events.push({ startStep32: i, token: tok, spanSteps32: Math.max(2, span) });
+        i = hasDash ? end : i + 1;
+      }
+      return events;
+    }
+
     async previewMelodyPattern(pattern, keyStr = 'C', tempo = 120, instrument = 'piano') {
       this.stop();
       const ctx = await this.ensureReady();
@@ -903,13 +945,11 @@
       const sub32Sec = 60 / bpm / 8;
       const rootSemi = parseKeyRootSemitone(keyStr);
       const t0 = ctx.currentTime + 0.015;
-      const mult = pattern.length >= 32 ? 1 : 2;
-      for (let s = 0; s < pattern.length; s++) {
-        const token = pattern[s];
-        if (!token) continue;
-        const midi = jianpuToMidi(token, rootSemi, 60);
+      const events = this.extractMelodySpans(pattern, 32);
+      for (const ev of events) {
+        const midi = jianpuToMidi(ev.token, rootSemi, 60);
         if (midi !== null) {
-          this.playVoice(midi, t0 + s * mult * sub32Sec, sub32Sec * 3.5, instrument, 0.65);
+          this.playVoice(midi, t0 + ev.startStep32 * sub32Sec, ev.spanSteps32 * sub32Sec * 0.94, instrument, 0.65);
         }
       }
     }
@@ -1259,15 +1299,11 @@
         // Custom instrument melodies (persisted across subsequent bars until Out or edited)
         for (const mel of barMelodies) {
           const maxSteps32 = Math.min(32, runningBeats * 8);
-          const mult = mel.pattern.length >= 32 ? 1 : 2;
-          for (let s = 0; s < mel.pattern.length; s++) {
-            const step32 = s * mult;
-            if (step32 >= maxSteps32) break;
-            const token = mel.pattern[s];
-            if (!token) continue;
-            const midi = jianpuToMidi(token, runningKeySemi, 60);
+          const events = this.extractMelodySpans(mel.pattern, maxSteps32);
+          for (const ev of events) {
+            const midi = jianpuToMidi(ev.token, runningKeySemi, 60);
             if (midi !== null) {
-              this.playVoice(midi, barStartTime + step32 * sub32Sec, sub32Sec * 3.5, mel.inst, 0.64);
+              this.playVoice(midi, barStartTime + ev.startStep32 * sub32Sec, ev.spanSteps32 * sub32Sec * 0.94, mel.inst, 0.64);
             }
           }
         }
