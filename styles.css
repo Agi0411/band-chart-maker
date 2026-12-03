@@ -1134,7 +1134,34 @@ body {
   transform: translate(0, 0);
 }
 
+/* Layer priority: repeat barlines / voltas below instruments and chords */
+.chart-element[data-type="skip-bar"] {
+  z-index: 1;
+}
+
+.chart-element[data-type="repeat"],
+.chart-element[data-type="volta"] {
+  z-index: 2;
+}
+
+.chart-element[data-type="instrument"],
+.chart-element[data-type="chord"],
+.chart-element[data-type="section"],
+.chart-element[data-type="sixteenth"],
+.chart-element[data-type="jianpu"],
+.chart-element[data-type="accidental"],
+.chart-element[data-type="dot"],
+.chart-element[data-type="expression"],
+.chart-element[data-type="modulation"],
+.chart-element[data-type="timesig"],
+.chart-element[data-type="rest"],
+.chart-element[data-type="hairpin"],
+.chart-element[data-type="tempo-feel"] {
+  z-index: 5;
+}
+
 .chart-element.is-selected {
+  z-index: 10;
   outline: 1.5px dashed var(--accent);
   outline-offset: 3px;
   border-radius: 3px;
@@ -1151,6 +1178,15 @@ body {
   white-space: nowrap;
   padding: 1px 3px;
   letter-spacing: -0.01em;
+}
+
+.el-chord sup,
+.chord-dom7-sup {
+  font-size: 0.64em;
+  vertical-align: super;
+  line-height: 0;
+  font-weight: 700;
+  margin-left: 0.5px;
 }
 
 .el-section {
@@ -1170,7 +1206,24 @@ body {
   line-height: 1.2;
 }
 
+.el-instrument-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+}
+
+.el-inst-prefix {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
 .el-rest svg,
+.el-accidental svg,
+.el-dot svg,
 .el-sixteenth svg,
 .el-repeat-bar svg,
 .el-nav-symbol svg {
@@ -1226,6 +1279,58 @@ body {
   padding: 2px 0 0 5px;
   font-size: 11.5px;
   font-weight: 700;
+}
+
+.el-volta-bars-badge {
+  position: absolute;
+  right: 10px;
+  top: 2px;
+  font-size: 9.5px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 0 3px;
+  border-radius: 3px;
+  transition: opacity 120ms ease;
+}
+
+.chart-element.is-selected .el-volta-bars-badge,
+.chart-element:hover .el-volta-bars-badge {
+  opacity: 0.85;
+}
+
+.el-volta-resize {
+  position: absolute;
+  right: -7px;
+  top: -5px;
+  width: 14px;
+  height: 24px;
+  cursor: ew-resize;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.el-volta-resize::before {
+  content: "";
+  width: 4px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.chart-element.is-selected .el-volta-resize::before,
+.chart-element:hover .el-volta-resize::before {
+  opacity: 0.85;
+}
+
+.el-volta-resize:hover::before {
+  opacity: 1;
+  transform: scale(1.15);
 }
 
 .el-modulation {
@@ -1542,6 +1647,122 @@ body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
+.seq-cell.is-cursor {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.seq-row.is-black-key-row {
+  background: rgba(15, 23, 42, 0.045);
+  border-radius: 4px;
+}
+
+.seq-row.is-black-key-row .seq-row-label {
+  color: #334155;
+  font-weight: 700;
+}
+
+.melody-pos-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: #f8fafc;
+}
+
+.melody-pos-ctrl,
+.melody-pos-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.melody-pos-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: #e2e8f0;
+}
+
+.piano-pos-board {
+  position: relative;
+  height: 54px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: #e2e8f0;
+  overflow: hidden;
+  user-select: none;
+}
+
+.piano-whites-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  height: 100%;
+  gap: 1px;
+}
+
+.piano-white {
+  border: none;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 5px;
+  cursor: pointer;
+  transition: background 100ms ease;
+}
+
+.piano-white:hover {
+  background: #f1f5f9;
+}
+
+.piano-white.is-active {
+  background: #dbeafe;
+  color: var(--accent);
+}
+
+.piano-black {
+  position: absolute;
+  top: 0;
+  width: 9.2%;
+  height: 62%;
+  transform: translateX(-50%);
+  border: 1px solid #0f172a;
+  border-top: none;
+  border-radius: 0 0 5px 5px;
+  background: linear-gradient(180deg, #334155 0%, #0f172a 100%);
+  color: #f8fafc;
+  font-size: 9.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 4px;
+  cursor: pointer;
+  z-index: 3;
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.28);
+}
+
+.piano-black:hover {
+  background: linear-gradient(180deg, #475569 0%, #1e293b 100%);
+}
+
+.piano-black.is-active {
+  background: var(--accent);
+  border-color: var(--accent-hover);
+}
+
 .modal-footer {
   display: flex;
   align-items: center;
@@ -1672,12 +1893,35 @@ body {
 }
 
 .el-inst-zhuozhuo {
-  margin-top: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-top: 0;
   line-height: 1;
 }
 
 .el-inst-zhuozhuo svg {
+  width: 100%;
+  height: 22px;
   display: block;
+}
+
+.el-inst-zhuozhuo.is-drum-score svg {
+  height: 25px;
+}
+
+.accidentals-grid,
+.dots-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.accidentals-grid .symbol-card svg {
+  width: 20px;
+  height: 22px;
+}
+
+.dots-grid .symbol-card svg {
+  width: 16px;
+  height: 16px;
 }
 
 .zhuozhuo-preview-bar {

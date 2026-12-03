@@ -135,6 +135,8 @@
     const customTagStyleEl = document.getElementById('custom-tag-style');
 
     const restsGrid = document.getElementById('rests-grid');
+    const rhythmDotsGrid = document.getElementById('rhythm-dots-grid');
+    const accidentalsGrid = document.getElementById('accidentals-grid');
     const sixteenthGrid = document.getElementById('sixteenth-grid');
     const selSixteenthStyle = document.getElementById('sel-sixteenth-style');
     const chkPatternNumbers = document.getElementById('chk-pattern-numbers');
@@ -271,6 +273,10 @@
     let dockDrumSplit32 = new Array(16).fill(false);
     let dockDrumCueEditedManually = false;
     let dockMelodyTargetId = null;
+    let dockMelodyOctShift = 0;
+    let dockMelodyActiveStep = 0;
+    let modalMelodyOctShift = 0;
+    let modalMelodyActiveStep = 0;
     let dockMelodySplit32 = new Array(16).fill(false);
     let dockMelodyCompSplit32 = new Array(16).fill(false);
     let dockChordBarIdx = null;
@@ -423,20 +429,94 @@
       return html;
     }
 
-    function buildMelodyNotesGridHTML(patternNotes, split32) {
-      let html = '<div class="seq-grid">' + renderSeqHeaderRow('簡譜音高', split32);
-      BandChart.MELODY_ROLL_NOTES.forEach((noteToken) => {
-        const displayLabel = noteToken === '-' ? '— (延音)' : noteToken === '0' ? '0 (休止)' : noteToken;
-        html += `<div class="seq-row"><span class="seq-row-label">${escapeHTML(displayLabel)}</span><div class="seq-slots">`;
+    function formatOctavePositionLabel(octShift) {
+      if (octShift <= -2) return '超低音把位 (1.. ~ 7..)';
+      if (octShift === -1) return '低音把位 (1. ~ 7.)';
+      if (octShift === 1) return "高音把位 (1' ~ 7')";
+      if (octShift >= 2) return "超高音把位 (1'' ~ 7'')";
+      return '中音把位 (1 ~ 7)';
+    }
+
+    function buildMelodyPositionKeyboardHTML(patternNotes, octShift = 0, activeStep = 0) {
+      const keys = BandChart.MELODY_OCTAVE_KEYS || [];
+      const curNote = patternNotes[activeStep] || '';
+      const activeBeatNum = Math.floor(activeStep / 8) + 1;
+      const whiteOffsets = { '1': 0, '2': 1, '3': 2, '4': 3, '5': 4, '6': 5, '7': 6 };
+      const blackLeftPct = { '#1': 14.285, '#2': 28.57, '#4': 57.14, '#5': 71.428, '#6': 85.714 };
+
+      const whites = keys
+        .filter((k) => !k.black)
+        .map((k) => {
+          const tok = BandChart.formatJianpuAtOctave(k.deg, octShift);
+          const isCur = curNote === tok;
+          return `<button type="button" class="piano-key piano-white ${isCur ? 'is-active' : ''}" data-key-note="${escapeHTML(tok)}" title="輸入 ${escapeHTML(tok)} 到目前拍點"><span>${escapeHTML(tok)}</span></button>`;
+        })
+        .join('');
+
+      const blacks = keys
+        .filter((k) => k.black)
+        .map((k) => {
+          const tok = BandChart.formatJianpuAtOctave(k.deg, octShift);
+          const isCur = curNote === tok;
+          const left = blackLeftPct[k.deg] || 14;
+          return `<button type="button" class="piano-key piano-black ${isCur ? 'is-active' : ''}" data-key-note="${escapeHTML(tok)}" style="left:${left}%" title="黑鍵 ${escapeHTML(tok)} (${escapeHTML(BandChart.formatJianpuAtOctave(k.enh, octShift))})"><span>${escapeHTML(tok)}</span></button>`;
+        })
+        .join('');
+
+      return `
+        <div class="melody-pos-bar">
+          <div class="melody-pos-ctrl">
+            <button type="button" class="btn btn-xs mel-pos-dec" ${octShift <= -2 ? 'disabled' : ''} title="降低一個八度把位">− 降把位</button>
+            <span class="melody-pos-badge">${escapeHTML(formatOctavePositionLabel(octShift))}</span>
+            <button type="button" class="btn btn-xs mel-pos-inc" ${octShift >= 2 ? 'disabled' : ''} title="升高一個八度把位">+ 升把位</button>
+          </div>
+          <div class="melody-pos-actions">
+            <span class="badge-muted">目前游標：第 ${activeBeatNum} 拍</span>
+            <button type="button" class="btn btn-xs piano-key" data-key-note="-">— 延音</button>
+            <button type="button" class="btn btn-xs piano-key" data-key-note="0">0 休止</button>
+          </div>
+        </div>
+        <div class="piano-pos-board" aria-label="單把位鍵盤（含黑鍵）">
+          <div class="piano-whites-row">${whites}</div>
+          ${blacks}
+        </div>
+      `;
+    }
+
+    function buildMelodyNotesGridHTML(patternNotes, split32, octShift = 0, activeStep = 0) {
+      const octKeysDesc = [...(BandChart.MELODY_OCTAVE_KEYS || [])].reverse();
+      const rows = octKeysDesc.map((k) => ({
+        token: BandChart.formatJianpuAtOctave(k.deg, octShift),
+        isBlack: k.black,
+        enh: k.black ? BandChart.formatJianpuAtOctave(k.enh, octShift) : '',
+      }));
+      rows.push({ token: '-', isBlack: false, enh: '' });
+      rows.push({ token: '0', isBlack: false, enh: '' });
+
+      let html = buildMelodyPositionKeyboardHTML(patternNotes, octShift, activeStep);
+      html += '<div class="seq-grid">' + renderSeqHeaderRow('把位音高', split32);
+      rows.forEach((row) => {
+        const noteToken = row.token;
+        const displayLabel =
+          noteToken === '-'
+            ? '— (延音)'
+            : noteToken === '0'
+            ? '0 (休止)'
+            : row.isBlack
+            ? `${noteToken} (${row.enh})`
+            : noteToken;
+        html += `<div class="seq-row ${row.isBlack ? 'is-black-key-row' : ''}"><span class="seq-row-label">${escapeHTML(displayLabel)}</span><div class="seq-slots">`;
         for (let s = 0; s < 16; s++) {
           const isSplit = Boolean(split32[s]);
           const altBeat = Math.floor(s / 4) % 2 === 1 ? 'is-alt-beat' : '';
           html += `<div class="seq-slot ${isSplit ? 'is-split' : ''}">`;
           const step0 = s * 2;
-          html += `<button type="button" class="seq-cell ${altBeat} ${patternNotes[step0] === noteToken ? 'is-on' : ''}" data-note="${escapeHTML(noteToken)}" data-step="${step0}"></button>`;
+          const isCursor0 = activeStep === step0 ? 'is-cursor' : '';
+          html += `<button type="button" class="seq-cell ${altBeat} ${isCursor0} ${patternNotes[step0] === noteToken ? 'is-on' : ''}" data-note="${escapeHTML(noteToken)}" data-step="${step0}"></button>`;
           if (isSplit) {
             const step1 = s * 2 + 1;
-            html += `<button type="button" class="seq-cell ${altBeat} ${patternNotes[step1] === noteToken ? 'is-on' : ''}" data-note="${escapeHTML(noteToken)}" data-step="${step1}"></button>`;
+            const isCursor1 = activeStep === step1 ? 'is-cursor' : '';
+            html += `<button type="button" class="seq-cell ${altBeat} ${isCursor1} ${patternNotes[step1] === noteToken ? 'is-on' : ''}" data-note="${escapeHTML(noteToken)}" data-step="${step1}"></button>`;
           }
           html += '</div>';
         }
@@ -758,7 +838,7 @@
         return;
       }
 
-      melodyFooterHint.textContent = '卓著簡譜旋律線：預設 16 分音符（下方 2 條底線），「—」為增時延音線，「0」為休止；點拍點字母切 32 分。';
+      melodyFooterHint.textContent = '卓著簡譜旋律線：可按把位鍵盤（含黑鍵）或點網格輸入，按 −/+ 可升降八度把位。';
       const targetEl = store.getActivePage().elements.find((x) => x.id === editingMelodyTargetId);
       const zSvg = BandChart.SVG.renderZhuozhuoBarMelodySVG(draftMelodyPattern, {
         width: 240,
@@ -766,7 +846,9 @@
         fontSize: 12,
         color: targetEl?.color || '#1c4e5e',
       });
-      melodyGridWrap.innerHTML = `<div class="zhuozhuo-preview-bar"><span>卓著簡譜預覽</span>${zSvg}</div>` + buildMelodyNotesGridHTML(draftMelodyPattern, draftMelodySplit32);
+      melodyGridWrap.innerHTML =
+        `<div class="zhuozhuo-preview-bar"><span>卓著簡譜預覽</span>${zSvg}</div>` +
+        buildMelodyNotesGridHTML(draftMelodyPattern, draftMelodySplit32, modalMelodyOctShift, modalMelodyActiveStep);
     }
 
     function openMelodyRollModal(item, options = {}) {
@@ -775,6 +857,13 @@
       melodyModalTitle.textContent = `🎹 樂器演奏編輯（${item.text || 'Pi'}）`;
       draftMelodyPattern = normalizeTo32(item.melodyPattern, null);
       draftMelodySplit32 = deriveSplit32FromPattern(draftMelodyPattern);
+      modalMelodyActiveStep = 0;
+      const firstNote = draftMelodyPattern.find((t) => t && t !== '-' && t !== '0');
+      if (firstNote && BandChart.SVG?.parseJianpuToken) {
+        modalMelodyOctShift = BandChart.SVG.parseJianpuToken(firstNote)?.octave || 0;
+      } else {
+        modalMelodyOctShift = 0;
+      }
       if (Array.isArray(item.chordCompPattern)) {
         draftChordCompPattern = normalizeTo32(item.chordCompPattern, false);
         draftChordCompSplit32 = deriveSplit32FromPattern(draftChordCompPattern);
@@ -881,7 +970,13 @@
       }
       const isNavAbove = ['segno', 'coda', 'to-coda', 'ds', 'dc', 'fine'].includes(rep.id);
       const isEndLine = rep.id === 'repeat-end' || rep.id === 'final-bar' || rep.id === 'double-bar';
-      const x = isNavAbove ? geo.left + geo.barWidth * 0.5 : isEndLine ? geo.left + geo.barWidth - 10 : geo.left + 2;
+      const x = isNavAbove
+        ? geo.left + geo.barWidth * 0.5
+        : isEndLine
+        ? geo.left + geo.barWidth - 4
+        : rep.id === 'repeat-both'
+        ? geo.left
+        : geo.left + 4;
       const y = isNavAbove ? geo.rowTop - 26 : geo.rowTop;
       return store.addElement({
         type: 'repeat',
@@ -1010,6 +1105,30 @@
           },
         });
         actions.push({
+          label: '♭ 降記號 (作用於和弦)',
+          onClick: () => {
+            const next = BandChart.ChordInput.applyAccidentalToChord(item.text, 'flat');
+            store.updateElement(item.id, { text: next });
+            showToast(`和弦調整：${item.text} → ${next}`);
+          },
+        });
+        actions.push({
+          label: '♮ 還原記號 (取消升降)',
+          onClick: () => {
+            const next = BandChart.ChordInput.applyAccidentalToChord(item.text, 'natural');
+            store.updateElement(item.id, { text: next });
+            showToast(`和弦調整：${item.text} → ${next}`);
+          },
+        });
+        actions.push({
+          label: '♯ 升記號 (作用於和弦)',
+          onClick: () => {
+            const next = BandChart.ChordInput.applyAccidentalToChord(item.text, 'sharp');
+            store.updateElement(item.id, { text: next });
+            showToast(`和弦調整：${item.text} → ${next}`);
+          },
+        });
+        actions.push({
           label: '編輯文字 / 內容',
           onClick: () => editor.openInlineEditExisting(item),
         });
@@ -1020,9 +1139,27 @@
           onClick: () => editor.openInlineEditExisting(item),
         });
         if (item.type === 'volta') {
-          actions.push({
-            label: `跨小節長度：${item.spanBars || 1} → ${(Number(item.spanBars || 1) % 4) + 1} 小節`,
-            onClick: () => store.updateElement(item.id, { spanBars: (Number(item.spanBars || 1) % 4) + 1 }),
+          const curSpan = Math.max(0.5, Math.min(6, Number(item.spanBars) || 1));
+          const smaller = Math.max(0.5, Math.round((curSpan - 0.5) * 2) / 2);
+          const bigger = Math.min(6, Math.round((curSpan + 0.5) * 2) / 2);
+          actions.push({ sep: true });
+          if (curSpan > 0.5) {
+            actions.push({
+              label: `↔️ 縮小 1/2 小節 (${curSpan} → ${smaller})`,
+              onClick: () => store.updateElement(item.id, { spanBars: smaller }),
+            });
+          }
+          if (curSpan < 6) {
+            actions.push({
+              label: `↔️ 加寬 1/2 小節 (${curSpan} → ${bigger})`,
+              onClick: () => store.updateElement(item.id, { spanBars: bigger }),
+            });
+          }
+          [1, 2, 3, 4].forEach((n) => {
+            actions.push({
+              label: `${curSpan === n ? '✓ ' : ''}跨 ${n} 小節寬度`,
+              onClick: () => store.updateElement(item.id, { spanBars: n }),
+            });
           });
         }
         actions.push({ sep: true });
@@ -1119,6 +1256,14 @@
         'instrument',
         layout
       );
+      const isDrum = BandChart.Audio?.normalizeInstrumentKind(text) === 'drum' && !/^roll\s*cymbal$|^rc$/i.test(String(text || '').trim());
+      const drumDefaults =
+        isDrum && cueRole !== 'out' && !extraProps.drumPattern
+          ? {
+              drumPattern: applyDrumPreset(getDefaultDrumPresetForCue(text)),
+              showDrumNotation: true,
+            }
+          : {};
       return store.addElement({
         type: 'instrument',
         text,
@@ -1126,6 +1271,7 @@
         cueRole,
         x: pos.x,
         y: pos.y,
+        ...drumDefaults,
         ...extraProps,
       });
     }
@@ -1738,7 +1884,9 @@
         btn.type = 'button';
         btn.className = 'palette-chip';
         btn.dataset.armKey = `chord:${prefix}:${chordText}`;
-        btn.textContent = chordText;
+        btn.innerHTML = BandChart.ChordInput?.formatChordHTML
+          ? BandChart.ChordInput.formatChordHTML(chordText)
+          : chordText;
         btn.addEventListener('click', () => {
           armPlacement(`chord:${prefix}:${chordText}`, `級數和弦「${chordText}」`, {
             type: 'chord',
@@ -1865,7 +2013,42 @@
         });
       }
 
-      // 2. Rests
+      // 1C. Chord Accidentals (# / b / natural)
+      if (accidentalsGrid) {
+        accidentalsGrid.innerHTML = '';
+        (BandChart.ACCIDENTALS || []).forEach((acc) => {
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = 'symbol-card';
+          card.dataset.armKey = `acc:${acc.id}`;
+          card.title = `${acc.label}（選取和弦時直接作用於該和弦，否則點擊譜面和弦套用）`;
+          card.innerHTML = `${BandChart.SVG.renderAccidentalSVG(acc.id, '#111827')}<span class="symbol-label">${acc.symbol}</span>`;
+          card.addEventListener('click', () => {
+            const selectedChords = editor.getSelectedElements().filter((x) => x.type === 'chord');
+            if (selectedChords.length > 0 && BandChart.ChordInput?.applyAccidentalToChord) {
+              store.pushHistory();
+              selectedChords.forEach((c) => {
+                const next = BandChart.ChordInput.applyAccidentalToChord(c.text, acc.id);
+                if (next !== c.text) {
+                  store.updateElement(c.id, { text: next }, false);
+                }
+              });
+              showToast(`已將「${acc.symbol}」套用於已選和弦`);
+              return;
+            }
+            armPlacement(`acc:${acc.id}`, `${acc.label}（點擊譜面上和弦套用）`, {
+              type: 'accidental',
+              accId: acc.id,
+              text: acc.symbol,
+              color: '#111827',
+              scale: 1,
+            });
+          });
+          accidentalsGrid.appendChild(card);
+        });
+      }
+
+      // 2. Rests & Rhythm Dots
       restsGrid.innerHTML = '';
       BandChart.REST_TYPES.forEach((r) => {
         const card = document.createElement('button');
@@ -1884,6 +2067,26 @@
         });
         restsGrid.appendChild(card);
       });
+
+      if (rhythmDotsGrid) {
+        rhythmDotsGrid.innerHTML = '';
+        (BandChart.RHYTHM_DOTS || []).forEach((d) => {
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = 'symbol-card';
+          card.dataset.armKey = `dot:${d.id}`;
+          card.title = d.label;
+          card.innerHTML = `${BandChart.SVG.renderRhythmDotSVG('#111827')}<span class="symbol-label">${d.short}</span>`;
+          card.addEventListener('click', () => {
+            armPlacement(`dot:${d.id}`, d.label, {
+              type: 'dot',
+              color: '#111827',
+              scale: 1,
+            });
+          });
+          rhythmDotsGrid.appendChild(card);
+        });
+      }
 
       // 3. 16th Syncopation Patterns
       const style = store.state.settings.sixteenthStyle;
@@ -2031,12 +2234,18 @@
         }
         btn.textContent = displayText;
         btn.addEventListener('click', () => {
-          armPlacement(`inst:${inst.id}:${activeInstCueMode}`, `樂器「${displayText}」`, {
+          const isDrumInst = BandChart.Audio?.normalizeInstrumentKind(inst.label) === 'drum';
+          const payload = {
             type: 'instrument',
             text: displayText,
             color: inst.color,
             cueRole: activeInstCueMode,
-          });
+          };
+          if (isDrumInst && activeInstCueMode !== 'out') {
+            payload.drumPattern = applyDrumPreset(getDefaultDrumPresetForCue(displayText));
+            payload.showDrumNotation = true;
+          }
+          armPlacement(`inst:${inst.id}:${activeInstCueMode}`, `樂器「${displayText}」`, payload);
         });
         presetInstrumentsGrid.appendChild(btn);
       });
@@ -2052,12 +2261,18 @@
         btn.style.color = tech.color;
         btn.textContent = tech.label;
         btn.addEventListener('click', () => {
-          armPlacement(`dtech:${tech.id}`, `鼓手法「${tech.label}」`, {
+          const isDrumTech = BandChart.Audio?.normalizeInstrumentKind(tech.label) === 'drum' && !/^roll\s*cymbal$|^rc$/i.test(tech.label);
+          const payload = {
             type: 'instrument',
             text: tech.label,
             color: tech.color,
             cueRole: tech.cueRole || 'in',
-          });
+          };
+          if (isDrumTech) {
+            payload.drumPattern = applyDrumPreset(getDefaultDrumPresetForCue(tech.label));
+            payload.showDrumNotation = true;
+          }
+          armPlacement(`dtech:${tech.id}`, `鼓手法「${tech.label}」`, payload);
         });
         drumTechGrid.appendChild(btn);
       });
@@ -2176,6 +2391,14 @@
               <span>進出標記</span>
               <div class="segmented-mini">${roleButtonsHtml}</div>
             </div>
+            ${
+              isDrum
+                ? `<label class="toggle-chip" style="justify-content:space-between;width:100%;">
+                    <span>🥁 小節內顯示鼓譜</span>
+                    <input id="rp-drum-notation-chk" type="checkbox" ${selected.showDrumNotation !== false ? 'checked' : ''} />
+                  </label>`
+                : ''
+            }
             <button id="rp-edit-inst-btn" type="button" class="btn btn-sm btn-primary" style="width:100%;">
               ${isDrum ? '🥁 開啟下方鼓組節奏編輯' : '🎹 開啟下方樂器演奏編輯'}
             </button>
@@ -2203,6 +2426,16 @@
           bottomDockRenderKey = '';
           renderBottomDock(selected, null);
         });
+        const rpDrumNotChk = document.getElementById('rp-drum-notation-chk');
+        if (rpDrumNotChk) {
+          rpDrumNotChk.addEventListener('change', () => {
+            const patch = { showDrumNotation: rpDrumNotChk.checked };
+            if (rpDrumNotChk.checked && !selected.drumPattern) {
+              patch.drumPattern = applyDrumPreset(getDefaultDrumPresetForCue(selected.text));
+            }
+            store.updateElement(selected.id, patch);
+          });
+        }
         document.getElementById('rp-rename-inst-btn').addEventListener('click', () => {
           editor.openInlineEditExisting(selected);
         });
@@ -2212,6 +2445,149 @@
         const retBtn = document.getElementById('rp-return-bar-btn');
         if (retBtn) {
           retBtn.addEventListener('click', () => focusBarInDock(dockReturnBarIdx));
+        }
+        return;
+      }
+
+      if (selected && selected.type === 'chord') {
+        const chordHtml = BandChart.ChordInput?.formatChordHTML
+          ? BandChart.ChordInput.formatChordHTML(selected.text || '1')
+          : escapeHTML(selected.text || '1');
+        rightPanelTitle.textContent = `🎸 和弦屬性（${selected.text || '1'}）`;
+        const layout = BandChart.computePageLayout(store.state.song);
+        const ownerBarIdx = BandChart.findNearestBarIndexForCoords(layout, selected.x, selected.y);
+        rightPanelBody.innerHTML = `
+          <div class="rp-card">
+            <div class="rp-card-title">
+              <span style="color:${escapeHTML(selected.color || '#111827')};font-size:17px;">${chordHtml}</span>
+              <span class="badge-muted">第 ${(ownerBarIdx || 0) + 1} 小節</span>
+            </div>
+            <div class="rp-dim-row">
+              <span>和弦升降</span>
+              <div class="btn-group">
+                <button type="button" class="btn btn-xs rp-chord-acc-btn" data-acc="flat" title="降記號">♭ 降</button>
+                <button type="button" class="btn btn-xs rp-chord-acc-btn" data-acc="natural" title="還原自然音">♮ 還原</button>
+                <button type="button" class="btn btn-xs rp-chord-acc-btn" data-acc="sharp" title="升記號">♯ 升</button>
+              </div>
+            </div>
+            <div class="btn-group" style="justify-content:space-between;">
+              <button id="rp-chord-rhythm-btn" type="button" class="btn btn-xs btn-primary">🎹 拍點節奏</button>
+              <button id="rp-rename-chord-btn" type="button" class="btn btn-xs">✏️ 改寫</button>
+              <button id="rp-del-chord-btn" type="button" class="btn btn-xs btn-danger">🗑️ 刪除</button>
+            </div>
+            ${
+              ownerBarIdx !== null && ownerBarIdx !== undefined
+                ? `<button id="rp-goto-chord-bar-btn" type="button" class="btn btn-xs" style="width:100%;">🎛️ 檢視第 ${ownerBarIdx + 1} 小節</button>`
+                : ''
+            }
+          </div>
+        `;
+        rightPanelBody.querySelectorAll('.rp-chord-acc-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const next = BandChart.ChordInput.applyAccidentalToChord(selected.text, btn.dataset.acc);
+            store.updateElement(selected.id, { text: next });
+            showToast(`和弦升降：${selected.text} → ${next}`);
+          });
+        });
+        document.getElementById('rp-chord-rhythm-btn').addEventListener('click', () => {
+          openChordRhythmModal(ownerBarIdx || 0, null);
+        });
+        document.getElementById('rp-rename-chord-btn').addEventListener('click', () => {
+          editor.openInlineEditExisting(selected);
+        });
+        document.getElementById('rp-del-chord-btn').addEventListener('click', () => {
+          store.deleteElement(selected.id);
+        });
+        const gotoChordBtn = document.getElementById('rp-goto-chord-bar-btn');
+        if (gotoChordBtn) {
+          gotoChordBtn.addEventListener('click', () => focusBarInDock(ownerBarIdx));
+        }
+        return;
+      }
+
+      if (selected && selected.type === 'volta') {
+        const curSpan = Math.max(0.5, Math.min(6, Number(selected.spanBars) || 1));
+        const curLabel = String(selected.label || '1.');
+        rightPanelTitle.textContent = `🔁 1房 / 2房設定（${curLabel}）`;
+        const layout = BandChart.computePageLayout(store.state.song);
+        const ownerBarIdx = BandChart.findNearestBarIndexForCoords(layout, selected.x, selected.y);
+        const spanPresets = [0.5, 1, 1.5, 2, 3, 4];
+        const labelPresets = ['1.', '2.', '3.', '1.2.'];
+        rightPanelBody.innerHTML = `
+          <div class="rp-card">
+            <div class="rp-card-title">
+              <span>反覆括號：${escapeHTML(curLabel)}</span>
+              <span class="badge-muted">${curSpan} 小節</span>
+            </div>
+            <div class="rp-dim-row">
+              <span>房號</span>
+              <div class="segmented-mini">
+                ${labelPresets
+                  .map(
+                    (lbl) =>
+                      `<button type="button" class="seg-btn rp-volta-lbl-btn ${curLabel === lbl ? 'is-active' : ''}" data-lbl="${escapeHTML(lbl)}">${escapeHTML(lbl)}</button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+            <div class="rp-dim-row">
+              <span>寬度</span>
+              <div class="btn-group">
+                <button id="rp-volta-dec" type="button" class="btn btn-xs" ${curSpan <= 0.5 ? 'disabled' : ''}>−0.5</button>
+                <span class="badge-muted">${curSpan} 小節</span>
+                <button id="rp-volta-inc" type="button" class="btn btn-xs" ${curSpan >= 6 ? 'disabled' : ''}>+0.5</button>
+              </div>
+            </div>
+            <div class="rp-dim-row">
+              <span>快速小節數</span>
+              <div class="segmented-mini" style="flex-wrap:wrap;">
+                ${spanPresets
+                  .map(
+                    (n) =>
+                      `<button type="button" class="seg-btn rp-volta-span-btn ${curSpan === n ? 'is-active' : ''}" data-span="${n}">${n}拍/bar`.replace('拍/bar', '小節') + `</button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+            <div class="hint-text" style="margin:2px 0;">提示：也可直接拖曳樂譜上括號右側把手調整寬度。</div>
+            <div class="btn-group" style="justify-content:space-between;">
+              <button id="rp-rename-volta-btn" type="button" class="btn btn-xs">✏️ 自訂房號</button>
+              <button id="rp-del-volta-btn" type="button" class="btn btn-xs btn-danger">🗑️ 刪除</button>
+            </div>
+            ${
+              ownerBarIdx !== null && ownerBarIdx !== undefined
+                ? `<button id="rp-goto-volta-bar-btn" type="button" class="btn btn-xs btn-primary" style="width:100%;">🎛️ 檢視第 ${ownerBarIdx + 1} 小節</button>`
+                : ''
+            }
+          </div>
+        `;
+        rightPanelBody.querySelectorAll('.rp-volta-lbl-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            store.updateElement(selected.id, { label: btn.dataset.lbl || '1.' });
+          });
+        });
+        rightPanelBody.querySelectorAll('.rp-volta-span-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            store.updateElement(selected.id, { spanBars: Number(btn.dataset.span) || 1 });
+          });
+        });
+        document.getElementById('rp-volta-dec').addEventListener('click', () => {
+          const next = Math.max(0.5, Math.round((curSpan - 0.5) * 2) / 2);
+          store.updateElement(selected.id, { spanBars: next });
+        });
+        document.getElementById('rp-volta-inc').addEventListener('click', () => {
+          const next = Math.min(6, Math.round((curSpan + 0.5) * 2) / 2);
+          store.updateElement(selected.id, { spanBars: next });
+        });
+        document.getElementById('rp-rename-volta-btn').addEventListener('click', () => {
+          editor.openInlineEditExisting(selected);
+        });
+        document.getElementById('rp-del-volta-btn').addEventListener('click', () => {
+          store.deleteElement(selected.id);
+        });
+        const gotoVoltaBtn = document.getElementById('rp-goto-volta-bar-btn');
+        if (gotoVoltaBtn) {
+          gotoVoltaBtn.addEventListener('click', () => focusBarInDock(ownerBarIdx));
         }
         return;
       }
@@ -2494,6 +2870,10 @@
               <button type="button" class="seg-btn ${kitMode === 'acoustic' ? 'is-active' : ''}" data-kit="acoustic">真實鼓組</button>
             </div>
             <label class="toggle-chip" style="padding:2px 6px;font-size:11px;">
+              <input id="dock-chk-drum-notation" type="checkbox" ${selected.showDrumNotation !== false ? 'checked' : ''} />
+              <span>顯示鼓譜</span>
+            </label>
+            <label class="toggle-chip" style="padding:2px 6px;font-size:11px;">
               <input id="dock-chk-drum-cue" type="checkbox" ${hasExplicitLabel || curText === 'Dr' ? 'checked' : ''} />
               <span>摘要字</span>
             </label>
@@ -2511,11 +2891,15 @@
             btn.addEventListener('click', () => setDrumSoundMode(btn.dataset.kit));
           });
 
+          const chkDrumNot = document.getElementById('dock-chk-drum-notation');
           const chkCue = document.getElementById('dock-chk-drum-cue');
           const inpCue = document.getElementById('dock-drum-cue-input');
 
           const commitDrum = (nextPat, recHistory = true) => {
-            const patch = { drumPattern: JSON.parse(JSON.stringify(nextPat)) };
+            const patch = {
+              drumPattern: JSON.parse(JSON.stringify(nextPat)),
+              showDrumNotation: chkDrumNot ? chkDrumNot.checked : true,
+            };
             if (chkCue.checked) {
               if (!dockDrumCueEditedManually) {
                 inpCue.value = formatDrumCueLabel(nextPat);
@@ -2526,6 +2910,15 @@
             }
             store.updateElement(selected.id, patch, recHistory);
           };
+
+          if (chkDrumNot) {
+            chkDrumNot.addEventListener('change', () => {
+              store.updateElement(selected.id, {
+                showDrumNotation: chkDrumNot.checked,
+                drumPattern: JSON.parse(JSON.stringify(drumPat)),
+              });
+            });
+          }
 
           inpCue.addEventListener('input', () => {
             dockDrumCueEditedManually = true;
@@ -2584,6 +2977,13 @@
           dockMelodyTargetId = selected.id;
           dockMelodySplit32 = deriveSplit32FromPattern(melPat);
           dockMelodyCompSplit32 = hasCompInit ? deriveSplit32FromPattern(compPat) : createDefaultSplit32();
+          dockMelodyActiveStep = 0;
+          const firstNote = melPat.find((t) => t && t !== '-' && t !== '0');
+          if (firstNote && BandChart.SVG?.parseJianpuToken) {
+            dockMelodyOctShift = BandChart.SVG.parseJianpuToken(firstNote)?.octave || 0;
+          } else {
+            dockMelodyOctShift = 0;
+          }
         }
 
         bottomDockTitle.textContent = `🎹 樂器演奏編輯（${selected.text || 'Pi'}）`;
@@ -2632,7 +3032,7 @@
         bottomDockBody.innerHTML = `${dockZhuozhuoHtml}<div id="dock-mel-grid-wrap">${
           melMode === 'chord'
             ? buildChordCompGridHTML(compPat, dockMelodyCompSplit32)
-            : buildMelodyNotesGridHTML(melPat, dockMelodySplit32)
+            : buildMelodyNotesGridHTML(melPat, dockMelodySplit32, dockMelodyOctShift, dockMelodyActiveStep)
         }</div>`;
         bottomDockRenderKey = `mel:${selected.id}:${melMode}`;
 
@@ -2706,6 +3106,33 @@
         }
 
         dockMelGridWrap.addEventListener('click', (e) => {
+          const decBtn = e.target.closest('.mel-pos-dec');
+          if (decBtn && melMode === 'melody') {
+            dockMelodyOctShift = Math.max(-2, dockMelodyOctShift - 1);
+            dockMelGridWrap.innerHTML = buildMelodyNotesGridHTML(melPat, dockMelodySplit32, dockMelodyOctShift, dockMelodyActiveStep);
+            return;
+          }
+          const incBtn = e.target.closest('.mel-pos-inc');
+          if (incBtn && melMode === 'melody') {
+            dockMelodyOctShift = Math.min(2, dockMelodyOctShift + 1);
+            dockMelGridWrap.innerHTML = buildMelodyNotesGridHTML(melPat, dockMelodySplit32, dockMelodyOctShift, dockMelodyActiveStep);
+            return;
+          }
+          const keyBtn = e.target.closest('.piano-key[data-key-note]');
+          if (keyBtn && melMode === 'melody') {
+            const noteToken = keyBtn.dataset.keyNote;
+            const nextMel = [...melPat];
+            const slotIdx = Math.floor(dockMelodyActiveStep / 2);
+            const adv = dockMelodySplit32[slotIdx] ? 1 : 2;
+            nextMel[dockMelodyActiveStep] = noteToken;
+            dockMelodyActiveStep = (dockMelodyActiveStep + adv) % 32;
+            const instKind = BandChart.Audio.normalizeInstrumentKind(selected.text) || 'piano';
+            if (noteToken !== '-' && noteToken !== '0') {
+              audio.auditionJianpu(noteToken, store.state.song.key, instKind);
+            }
+            store.updateElement(selected.id, { melodyMode: 'melody', melodyPattern: nextMel });
+            return;
+          }
           const stepBtn = e.target.closest('.seq-step-btn');
           if (stepBtn) {
             const slot = Number(stepBtn.dataset.slot);
@@ -2714,7 +3141,8 @@
               dockMelGridWrap.innerHTML = buildChordCompGridHTML(compPat, dockMelodyCompSplit32);
             } else {
               dockMelodySplit32[slot] = !dockMelodySplit32[slot];
-              dockMelGridWrap.innerHTML = buildMelodyNotesGridHTML(melPat, dockMelodySplit32);
+              dockMelodyActiveStep = slot * 2;
+              dockMelGridWrap.innerHTML = buildMelodyNotesGridHTML(melPat, dockMelodySplit32, dockMelodyOctShift, dockMelodyActiveStep);
             }
             return;
           }
@@ -2722,6 +3150,7 @@
           if (!cell || melMode === 'chord') return;
           const step = Number(cell.dataset.step);
           const noteToken = cell.dataset.note;
+          dockMelodyActiveStep = step;
           const nextMel = [...melPat];
           nextMel[step] = nextMel[step] === noteToken ? null : noteToken;
           if (nextMel[step]) {
@@ -2993,7 +3422,7 @@
           inspVoltaSpan.value = String(selected.spanBars || 1);
         }
 
-        const hasScale = Boolean(selected && ['chord', 'rest', 'sixteenth', 'jianpu', 'timesig', 'tempo-feel'].includes(selected.type));
+        const hasScale = Boolean(selected && ['chord', 'rest', 'accidental', 'dot', 'sixteenth', 'jianpu', 'timesig', 'tempo-feel'].includes(selected.type));
         inspScaleWrap.classList.toggle('hidden', !hasScale);
 
         const isSixteenthWithNotes = Boolean(selected && selected.type === 'sixteenth' && selected.patternId !== '0');
@@ -3117,8 +3546,12 @@
     editor.onRequestEditInstrument = (item) => focusInstrumentInDock(item, { expand: true });
     editor.getChordNotation = () => selChordNotation.value;
     editor.onInvalidChord = (bad) => showToast(`「${bad}」不是有效和弦，已自動略過（請輸入如 1、1maj7 或 C、Gm7）`);
+    editor.onAccidentalApplied = (prev, next) => showToast(`已將升降記號套用於和弦：${prev} → ${next}`);
     editor.onStartBarChange = (idx) => {
       btnPlayStart.textContent = `起點: 第${idx + 1}小節`;
+    };
+    editor.onZoomChange = (z) => {
+      zoomLabel.textContent = `${Math.round(z * 100)}%`;
     };
     editor.onRequestEditScales = () => {
       updateUI();
@@ -3300,6 +3733,33 @@
       );
     });
     melodyGridWrap.addEventListener('click', (e) => {
+      const decBtn = e.target.closest('.mel-pos-dec');
+      if (decBtn && draftMelodyMode === 'melody') {
+        modalMelodyOctShift = Math.max(-2, modalMelodyOctShift - 1);
+        renderMelodyRoll();
+        return;
+      }
+      const incBtn = e.target.closest('.mel-pos-inc');
+      if (incBtn && draftMelodyMode === 'melody') {
+        modalMelodyOctShift = Math.min(2, modalMelodyOctShift + 1);
+        renderMelodyRoll();
+        return;
+      }
+      const keyBtn = e.target.closest('.piano-key[data-key-note]');
+      if (keyBtn && draftMelodyMode === 'melody') {
+        const noteToken = keyBtn.dataset.keyNote;
+        const slotIdx = Math.floor(modalMelodyActiveStep / 2);
+        const adv = draftMelodySplit32[slotIdx] ? 1 : 2;
+        draftMelodyPattern[modalMelodyActiveStep] = noteToken;
+        modalMelodyActiveStep = (modalMelodyActiveStep + adv) % 32;
+        renderMelodyRoll();
+        if (noteToken !== '-' && noteToken !== '0') {
+          const target = store.getActivePage().elements.find((x) => x.id === editingMelodyTargetId);
+          const inst = BandChart.Audio.normalizeInstrumentKind(target?.text) || 'piano';
+          audio.auditionJianpu(noteToken, store.state.song.key, inst);
+        }
+        return;
+      }
       const stepBtn = e.target.closest('.seq-step-btn');
       if (stepBtn) {
         const slot = Number(stepBtn.dataset.slot);
@@ -3307,6 +3767,7 @@
           draftChordCompSplit32[slot] = !draftChordCompSplit32[slot];
         } else {
           draftMelodySplit32[slot] = !draftMelodySplit32[slot];
+          modalMelodyActiveStep = slot * 2;
         }
         renderMelodyRoll();
         return;
@@ -3315,6 +3776,7 @@
       if (!cell || draftMelodyMode === 'chord') return;
       const step = Number(cell.dataset.step);
       const noteToken = cell.dataset.note;
+      modalMelodyActiveStep = step;
       draftMelodyPattern[step] = draftMelodyPattern[step] === noteToken ? null : noteToken;
       renderMelodyRoll();
       if (draftMelodyPattern[step]) {
@@ -4398,6 +4860,170 @@
       }
 
       const lower = e.key.toLowerCase();
+      const anyModalOpen =
+        !modalDrum.classList.contains('hidden') ||
+        !modalMelody.classList.contains('hidden') ||
+        !modalChordRhythm.classList.contains('hidden') ||
+        !modalBarHub.classList.contains('hidden') ||
+        !modalProject.classList.contains('hidden') ||
+        !modalExport.classList.contains('hidden');
+
+      if (!anyModalOpen && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const singleSel = editor.getSelectedElement();
+        const isPlacingSixteenth = editor.toolMode === 'place' && editor.placingTemplate?.type === 'sixteenth';
+        const isPlacingRest = editor.toolMode === 'place' && editor.placingTemplate?.type === 'rest';
+        const syncopationList = BandChart.SIXTEENTH_PATTERNS || [];
+        const style = store.state.settings.sixteenthStyle || 'sustained';
+
+        const applySixteenthPattern = (patId, labelHint) => {
+          if (singleSel && singleSel.type === 'sixteenth') {
+            store.updateElement(singleSel.id, { patternId: patId });
+            showToast(`切分音切換為「${patId === '0' ? '四分休止' : patId}」${labelHint ? ` (${labelHint})` : ''}`);
+          } else {
+            armPlacement(`16th:${patId}`, `16分切分音「${patId}」${labelHint ? ` (${labelHint})` : ''}`, {
+              type: 'sixteenth',
+              patternId: patId,
+              color: '#111827',
+              scale: 1,
+              notationStyle: style,
+            });
+          }
+        };
+
+        const applyRestKind = (restId, labelHint) => {
+          if (singleSel && singleSel.type === 'rest') {
+            store.updateElement(singleSel.id, { restId });
+            showToast(`休止符切換為「${labelHint}」`);
+          } else {
+            armPlacement(`rest:${restId}`, labelHint, {
+              type: 'rest',
+              restId,
+              color: '#111827',
+              scale: 1,
+            });
+          }
+        };
+
+        // MuseScore rhythm / subdivision shortcuts: N, 2..7, 0, ., Q/W, [/]
+        if (lower === 'n') {
+          e.preventDefault();
+          if (isPlacingSixteenth || isPlacingRest) {
+            armedKey = null;
+            editor.setToolMode('select');
+            showToast('已退出音符/切分音輸入模式');
+          } else {
+            applySixteenthPattern('1', 'MuseScore 四分音符輸入模式');
+          }
+          return;
+        }
+        if (e.key === '2') {
+          e.preventDefault();
+          applyRestKind('thirtysecond', '32分休止符');
+          return;
+        }
+        if (e.key === '3') {
+          e.preventDefault();
+          if (singleSel && singleSel.type === 'rest') applyRestKind('sixteenth', '16分休止符');
+          else applySixteenthPattern('1234', '16分四連音');
+          return;
+        }
+        if (e.key === '4') {
+          e.preventDefault();
+          if (singleSel && singleSel.type === 'rest') applyRestKind('eighth', '8分休止符');
+          else applySixteenthPattern('13', '8分拍點');
+          return;
+        }
+        if (e.key === '5') {
+          e.preventDefault();
+          if (singleSel && singleSel.type === 'rest') applyRestKind('quarter', '4分休止符');
+          else applySixteenthPattern('1', '4分正拍');
+          return;
+        }
+        if (e.key === '6') {
+          e.preventDefault();
+          applyRestKind('half', '2分休止符');
+          return;
+        }
+        if (e.key === '7') {
+          e.preventDefault();
+          applyRestKind('whole', '全休止符');
+          return;
+        }
+        if (e.key === '0') {
+          e.preventDefault();
+          if (singleSel && singleSel.type === 'sixteenth') {
+            applySixteenthPattern('0', '四分休止');
+          } else if (isPlacingSixteenth) {
+            applySixteenthPattern('0', '四分休止');
+          } else {
+            applyRestKind('quarter', '4分休止符');
+          }
+          return;
+        }
+        if (e.key === '.') {
+          e.preventDefault();
+          if (singleSel && singleSel.type === 'rest') {
+            const dotToggleMap = {
+              half: 'half-dot',
+              'half-dot': 'half',
+              quarter: 'quarter-dot',
+              'quarter-dot': 'quarter',
+              eighth: 'eighth-dot',
+              'eighth-dot': 'eighth',
+            };
+            const nextRest = dotToggleMap[singleSel.restId] || 'quarter-dot';
+            applyRestKind(nextRest, '附點切換');
+          } else if ((singleSel && singleSel.type === 'sixteenth') || isPlacingSixteenth) {
+            const curPat = singleSel?.type === 'sixteenth' ? singleSel.patternId : editor.placingTemplate.patternId;
+            const dottedCycle = ['14', '2', '4'];
+            const nextDotted = dottedCycle[(dottedCycle.indexOf(curPat) + 1) % dottedCycle.length];
+            applySixteenthPattern(nextDotted, '附點切分切換');
+          } else {
+            armPlacement('dot:dot', '附點記號 •', { type: 'dot', color: '#111827', scale: 1 });
+          }
+          return;
+        }
+        if (lower === 'q' || lower === 'w') {
+          e.preventDefault();
+          const dir = lower === 'q' ? 1 : -1; // Q halves duration (denser subdivisions), W doubles duration (wider)
+          if (singleSel && singleSel.type === 'rest') {
+            const restScale = ['whole', 'half', 'quarter', 'eighth', 'sixteenth', 'thirtysecond'];
+            const baseId = String(singleSel.restId || 'quarter').replace(/-dot$/, '');
+            const idx = restScale.indexOf(baseId);
+            const curIdx = idx === -1 ? 2 : idx;
+            const nextId = restScale[Math.max(0, Math.min(restScale.length - 1, curIdx + dir))];
+            applyRestKind(nextId, lower === 'q' ? '縮半時值' : '倍長時值');
+          } else {
+            const subdivChain = ['0', '1', '13', '123', '1234'];
+            const curPat = singleSel?.type === 'sixteenth'
+              ? singleSel.patternId
+              : isPlacingSixteenth
+              ? editor.placingTemplate.patternId
+              : '1';
+            let idx = subdivChain.indexOf(curPat);
+            if (idx === -1) idx = curPat.length >= 3 ? 3 : curPat.length === 2 ? 2 : 1;
+            const nextPat = subdivChain[Math.max(0, Math.min(subdivChain.length - 1, idx + dir))];
+            applySixteenthPattern(nextPat, lower === 'q' ? 'Q 加細分割' : 'W 加寬分割');
+          }
+          return;
+        }
+        if (e.key === '[' || e.key === ']') {
+          if (syncopationList.length > 0 && ((singleSel && singleSel.type === 'sixteenth') || isPlacingSixteenth || editor.toolMode === 'select')) {
+            e.preventDefault();
+            const stepDir = e.key === ']' ? 1 : -1;
+            const curPat = singleSel?.type === 'sixteenth'
+              ? singleSel.patternId
+              : isPlacingSixteenth
+              ? editor.placingTemplate.patternId
+              : '1';
+            const idx = Math.max(0, syncopationList.findIndex((p) => p.id === curPat));
+            const nextObj = syncopationList[(idx + stepDir + syncopationList.length) % syncopationList.length];
+            applySixteenthPattern(nextObj.id, nextObj.desc);
+            return;
+          }
+        }
+      }
+
       if (lower === 'v') {
         armedKey = null;
         editor.setToolMode('select');

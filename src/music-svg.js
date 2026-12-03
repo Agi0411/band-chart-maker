@@ -19,14 +19,31 @@
           <rect x="10" y="16.5" width="16" height="6.5" rx="0.5" fill="${color}"/>
           <line x1="5" y1="23" x2="31" y2="23" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/>
         </svg>`;
+      case 'half-dot':
+        return `<svg viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg" aria-label="附點二分休止符">
+          <rect x="7" y="16.5" width="15" height="6.5" rx="0.5" fill="${color}"/>
+          <line x1="3" y1="23" x2="26" y2="23" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="30" cy="19.5" r="2.4" fill="${color}"/>
+        </svg>`;
       case 'quarter':
         return `<svg viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg" aria-label="四分休止符">
           <path d="M15.8 6.5 L22.2 13.8 C22.5 14.2 22.3 14.8 21.8 15.2 L16.8 18.8 L22.4 24.5 C22.8 25 22.4 25.8 21.6 25.6 C18.8 24.8 16.3 25.8 16 28.2 C15.7 30.3 17.5 32.3 20 33.4 C15.2 32.6 12.6 29.2 13.4 25.7 C14 23.2 16.3 22 18.7 22.6 L13.5 17.2 C13.1 16.7 13.2 16 13.8 15.6 L18.6 12 L14.4 7.3 Z" fill="${color}"/>
+        </svg>`;
+      case 'quarter-dot':
+        return `<svg viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg" aria-label="附點四分休止符">
+          <path d="M12.8 6.5 L19.2 13.8 C19.5 14.2 19.3 14.8 18.8 15.2 L13.8 18.8 L19.4 24.5 C19.8 25 19.4 25.8 18.6 25.6 C15.8 24.8 13.3 25.8 13 28.2 C12.7 30.3 14.5 32.3 17 33.4 C12.2 32.6 9.6 29.2 10.4 25.7 C11 23.2 13.3 22 15.7 22.6 L10.5 17.2 C10.1 16.7 10.2 16 10.8 15.6 L15.6 12 L11.4 7.3 Z" fill="${color}"/>
+          <circle cx="26.5" cy="19.5" r="2.4" fill="${color}"/>
         </svg>`;
       case 'eighth':
         return `<svg viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg" aria-label="八分休止符">
           <circle cx="14.5" cy="14" r="2.7" fill="${color}"/>
           <path d="M14.5 15.6 C17.5 16.2 20.5 14.6 22.5 11.4 L16.2 31.5" fill="none" stroke="${color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>`;
+      case 'eighth-dot':
+        return `<svg viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg" aria-label="附點八分休止符">
+          <circle cx="12.2" cy="14" r="2.6" fill="${color}"/>
+          <path d="M12.2 15.6 C15.2 16.2 18.2 14.6 20.2 11.4 L13.9 31.5" fill="none" stroke="${color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="26.5" cy="19" r="2.4" fill="${color}"/>
         </svg>`;
       case 'sixteenth':
         return `<svg viewBox="0 0 36 40" xmlns="http://www.w3.org/2000/svg" aria-label="十六分休止符">
@@ -55,7 +72,7 @@
    */
   const SLOT_X = [8, 18.5, 29, 39.5];
   const STEM_TOP = 6;
-  const STEM_BOTTOM = 30;
+  const STEM_BOTTOM = 22;
   const STEM_W = 2.9;
   const BEAM_H = 3.8;
   const BEAM2_OFFSET = 5.8;
@@ -81,6 +98,9 @@
       s = s.slice(1);
     } else if (s.startsWith('b') || s.startsWith('♭')) {
       accidental = 'b';
+      s = s.slice(1);
+    } else if (s.startsWith('♮')) {
+      accidental = '♮';
       s = s.slice(1);
     }
 
@@ -121,7 +141,7 @@
 
     let out = '';
     if (parsed.accidental) {
-      const acc = parsed.accidental === '#' ? '#' : 'b';
+      const acc = parsed.accidental === '#' ? '#' : parsed.accidental === '♮' ? '♮' : 'b';
       out += `<text x="${cx - fontSize * 0.42}" y="${digitBaselineY - fontSize * 0.4}" text-anchor="middle" font-size="${Math.round(fontSize * 0.62)}" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif" fill="${color}">${acc}</text>`;
     }
 
@@ -190,21 +210,21 @@
 
   function svgInlineRest(kind, x, color, dotted = false) {
     if (kind === 'quarter') {
-      return `<path d="M${x - 2.3} 6 L${x + 3.8} 13 L${x - 1.1} 17.3 L${x + 4.1} 22.9 C${x + 1.1} 22, ${x - 1.6} 23.3, ${x - 1.6} 25.6 C${x - 1.6} 27.7, ${x + 0.4} 29.3, ${x + 2.7} 30.2 C${x - 1.9} 29.4, ${x - 3.9} 26, ${x - 3.1} 23.1 C${x - 2.6} 21, ${x - 0.3} 20.1, ${x + 1.5} 20.5 L${x - 3.4} 15.5 L${x + 1} 11.5 L${x - 2.8} 7.2 Z" fill="${color}"/>`;
+      return `<path d="M${x - 1.8} 6 L${x + 2.9} 10.6 L${x - 0.9} 13.7 L${x + 3.1} 17.6 C${x + 0.8} 17, ${x - 1.3} 17.9, ${x - 1.3} 19.4 C${x - 1.3} 20.9, ${x + 0.3} 22, ${x + 2} 22.6 C${x - 1.5} 22.1, ${x - 3} 19.7, ${x - 2.4} 17.7 C${x - 2} 16.2, ${x - 0.3} 15.6, ${x + 1.1} 15.9 L${x - 2.6} 12.4 L${x + 0.8} 9.6 L${x - 2.2} 6.8 Z" fill="${color}"/>`;
     }
     if (kind === 'eighth') {
-      let res = `<circle cx="${x - 2.5}" cy="15.5" r="2.3" fill="${color}"/>
-        <path d="M${x - 2.5} 16.8 C${x + 0.2} 17.3, ${x + 2.7} 15.9, ${x + 4.2} 13.2 L${x - 0.9} 30" fill="none" stroke="${color}" stroke-width="2.1" stroke-linecap="round"/>`;
+      let res = `<circle cx="${x - 2.2}" cy="11.5" r="2.1" fill="${color}"/>
+        <path d="M${x - 2.2} 12.6 C${x + 0.1} 13, ${x + 2.3} 11.8, ${x + 3.6} 9.6 L${x - 0.8} 22" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`;
       if (dotted) {
-        res += `<circle cx="${x + 5.8}" cy="18" r="1.8" fill="${color}"/>`;
+        res += `<circle cx="${x + 5.2}" cy="13.2" r="1.7" fill="${color}"/>`;
       }
       return res;
     }
     if (kind === 'sixteenth') {
-      return `<circle cx="${x - 1.7}" cy="12.5" r="2.0" fill="${color}"/>
-        <circle cx="${x - 3.2}" cy="19.5" r="2.0" fill="${color}"/>
-        <path d="M${x - 1.7} 13.8 C${x + 1} 14.3, ${x + 3.2} 13, ${x + 4.7} 10.6 L${x - 0.7} 30.5" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
-        <path d="M${x - 3.2} 20.8 C${x - 0.6} 21.3, ${x + 1.6} 20, ${x + 3.1} 17.7" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`;
+      return `<circle cx="${x - 1.6}" cy="9.5" r="1.8" fill="${color}"/>
+        <circle cx="${x - 2.8}" cy="14.8" r="1.8" fill="${color}"/>
+        <path d="M${x - 1.6} 10.6 C${x + 0.8} 11, ${x + 2.8} 9.9, ${x + 4.1} 8 L${x - 0.6} 22.5" fill="none" stroke="${color}" stroke-width="1.9" stroke-linecap="round"/>
+        <path d="M${x - 2.8} 15.9 C${x - 0.5} 16.3, ${x + 1.4} 15.2, ${x + 2.7} 13.4" fill="none" stroke="${color}" stroke-width="1.9" stroke-linecap="round"/>`;
     }
     return '';
   }
@@ -224,7 +244,7 @@
     const scales = Array.isArray(options.scales) ? options.scales : [];
     const hasScales = scales.some((s) => String(s || '').trim() !== '');
 
-    const vbHeight = hasScales ? (showNumbers ? 63 : 52) : showNumbers ? 48 : 36;
+    const vbHeight = hasScales ? (showNumbers ? 55 : 44) : showNumbers ? 40 : 28;
     let body = '';
 
     const note = (slot) => svgStem(SLOT_X[slot], color);
@@ -334,14 +354,14 @@
       slots.forEach((slotIdx, i) => {
         const token = scales[i];
         if (token && String(token).trim()) {
-          scalesLayer += renderJianpuGlyphSVG(token, SLOT_X[slotIdx], 45, scaleColor, 11);
+          scalesLayer += renderJianpuGlyphSVG(token, SLOT_X[slotIdx], 37, scaleColor, 11);
         }
       });
     }
 
     let numberRow = '';
     if (showNumbers) {
-      const numY = hasScales ? 59 : 44;
+      const numY = hasScales ? 51 : 36;
       if (patternId === '0') {
         numberRow = `<text x="24" y="${numY}" text-anchor="middle" font-size="10" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="${color}" opacity="0.78">0</text>`;
       } else {
@@ -601,11 +621,175 @@
     return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg" aria-label="卓著簡譜旋律">${svgBody}</svg>`;
   }
 
+  function renderAccidentalSVG(accId, color = '#111827') {
+    if (accId === 'sharp') {
+      return `<svg viewBox="0 0 24 28" xmlns="http://www.w3.org/2000/svg" aria-label="升記號 ♯">
+        <line x1="9" y1="3.5" x2="9" y2="24.5" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/>
+        <line x1="15" y1="2.5" x2="15" y2="23.5" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/>
+        <line x1="4.5" y1="11.2" x2="19.5" y2="8.8" stroke="${color}" stroke-width="2.5" stroke-linecap="butt"/>
+        <line x1="4.5" y1="18.2" x2="19.5" y2="15.8" stroke="${color}" stroke-width="2.5" stroke-linecap="butt"/>
+      </svg>`;
+    }
+    if (accId === 'flat') {
+      return `<svg viewBox="0 0 24 28" xmlns="http://www.w3.org/2000/svg" aria-label="降記號 ♭">
+        <line x1="8.2" y1="3" x2="8.2" y2="23.5" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+        <path d="M8.2 14.5 C12.5 11.2 17.5 12.2 17.2 16 C16.9 19.6 12.2 21.8 8.2 23.2" fill="none" stroke="${color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`;
+    }
+    return `<svg viewBox="0 0 24 28" xmlns="http://www.w3.org/2000/svg" aria-label="還原記號 ♮">
+      <line x1="8.5" y1="3" x2="8.5" y2="18.5" stroke="${color}" stroke-width="1.85" stroke-linecap="round"/>
+      <line x1="15.5" y1="9.5" x2="15.5" y2="25" stroke="${color}" stroke-width="1.85" stroke-linecap="round"/>
+      <line x1="8" y1="10.8" x2="16" y2="9.2" stroke="${color}" stroke-width="2.4" stroke-linecap="butt"/>
+      <line x1="8" y1="18.5" x2="16" y2="16.9" stroke="${color}" stroke-width="2.4" stroke-linecap="butt"/>
+    </svg>`;
+  }
+
+  function renderRhythmDotSVG(color = '#111827') {
+    return `<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-label="附點記號">
+      <circle cx="8" cy="8" r="3.1" fill="${color}"/>
+    </svg>`;
+  }
+
+  function hasAnyDrumHit(drumPattern) {
+    if (!drumPattern || typeof drumPattern !== 'object') return false;
+    return Object.values(drumPattern).some((arr) => Array.isArray(arr) && arr.some(Boolean));
+  }
+
+  function renderDrumBarNotationSVG(drumPattern, options = {}) {
+    const beats = Math.max(1, Math.min(6, Number(options.beats) || 4));
+    const width = Math.max(76, Number(options.width) || 106);
+    const height = Math.max(22, Number(options.height) || 26);
+    const color = options.color || '#111827';
+    if (!hasAnyDrumHit(drumPattern)) return '';
+
+    // 5-line drum staff inside [0..height] leaving space above line 0 for cymbals/beams and below for kick stems
+    const lineYs = [6.5, 9.8, 13.1, 16.4, 19.7];
+    let svgBody = lineYs
+      .map(
+        (ly) =>
+          `<line x1="1" y1="${ly}" x2="${width - 1}" y2="${ly}" stroke="#cbd5e1" stroke-width="0.65"/>`
+      )
+      .join('');
+
+    const hasHit = (pieceId, st16) => {
+      const arr = drumPattern[pieceId];
+      if (!Array.isArray(arr)) return false;
+      if (arr.length >= 32) return Boolean(arr[st16 * 2] || arr[st16 * 2 + 1]);
+      return Boolean(arr[st16]);
+    };
+
+    const drawX = (cx, cy, r = 2.0) =>
+      `<line x1="${(cx - r).toFixed(1)}" y1="${(cy - r).toFixed(1)}" x2="${(cx + r).toFixed(1)}" y2="${(cy + r).toFixed(1)}" stroke="${color}" stroke-width="1.1" stroke-linecap="round"/>` +
+      `<line x1="${(cx - r).toFixed(1)}" y1="${(cy + r).toFixed(1)}" x2="${(cx + r).toFixed(1)}" y2="${(cy - r).toFixed(1)}" stroke="${color}" stroke-width="1.1" stroke-linecap="round"/>`;
+
+    const drawOval = (cx, cy, rx = 1.9, ry = 1.35) =>
+      `<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx}" ry="${ry}" transform="rotate(-18 ${cx.toFixed(1)} ${cy.toFixed(1)})" fill="${color}"/>`;
+
+    const beatW = (width - 4) / beats;
+    const beamTopY = 1.6;
+
+    for (let b = 0; b < beats; b++) {
+      const bx = 2 + b * beatW;
+      const slotW = beatW / 4;
+      const topStemSlots = [];
+
+      for (let s = 0; s < 4; s++) {
+        const st16 = b * 4 + s;
+        if (st16 >= 16) break;
+        const cx = bx + (s + 0.5) * slotW;
+
+        const hasCrash =
+          hasHit('crashL', st16) || hasHit('crashR', st16) || hasHit('china', st16) || hasHit('splash', st16);
+        const hasHHOpen = hasHit('hihatOpen', st16);
+        const hasHHClosed = hasHit('hihatClosed', st16);
+        const hasTom1 = hasHit('tom1', st16);
+        const hasTom2 = hasHit('tom2', st16);
+        const hasFloor = hasHit('floorTom', st16);
+        const hasCross = hasHit('crossstick', st16) || hasHit('clap', st16);
+        const hasSnare = hasHit('snare', st16);
+        const hasKick = hasHit('kick', st16);
+
+        let lowestTopY = null;
+        const markTopY = (ny) => {
+          if (lowestTopY === null || ny > lowestTopY) lowestTopY = ny;
+        };
+
+        if (hasCrash) {
+          svgBody += drawX(cx, 3.8, 2.2);
+          svgBody += `<line x1="${(cx - 2.8).toFixed(1)}" y1="3.8" x2="${(cx + 2.8).toFixed(1)}" y2="3.8" stroke="${color}" stroke-width="0.6" opacity="0.55"/>`;
+          markTopY(3.8);
+        } else if (hasHHOpen) {
+          svgBody += `<circle cx="${cx.toFixed(1)}" cy="5.4" r="2.2" fill="none" stroke="${color}" stroke-width="0.85"/>`;
+          svgBody += drawX(cx, 5.4, 1.55);
+          markTopY(5.4);
+        } else if (hasHHClosed) {
+          svgBody += drawX(cx, 5.4, 1.85);
+          markTopY(5.4);
+        }
+
+        if (hasTom1) {
+          svgBody += drawOval(cx, 8.2);
+          markTopY(8.2);
+        }
+        if (hasSnare) {
+          svgBody += drawOval(cx, 11.4);
+          markTopY(11.4);
+        } else if (hasCross) {
+          svgBody += drawX(cx, 11.4, 1.8);
+          markTopY(11.4);
+        }
+        if (hasTom2) {
+          svgBody += drawOval(cx, 13.1);
+          markTopY(13.1);
+        }
+        if (hasFloor) {
+          svgBody += drawOval(cx, 14.8);
+          markTopY(14.8);
+        }
+
+        if (lowestTopY !== null) {
+          topStemSlots.push({ s, cx, lowestTopY });
+        }
+
+        if (hasKick) {
+          svgBody += drawOval(cx, 18.1);
+          svgBody += `<line x1="${(cx - 1.5).toFixed(1)}" y1="18.4" x2="${(cx - 1.5).toFixed(1)}" y2="${(height - 1.2).toFixed(1)}" stroke="${color}" stroke-width="0.9"/>`;
+        }
+      }
+
+      if (topStemSlots.length > 0) {
+        topStemSlots.forEach((st) => {
+          const sx = st.cx + 1.4;
+          svgBody += `<line x1="${sx.toFixed(1)}" y1="${beamTopY}" x2="${sx.toFixed(1)}" y2="${st.lowestTopY.toFixed(1)}" stroke="${color}" stroke-width="0.9"/>`;
+        });
+        if (topStemSlots.length >= 2) {
+          const firstX = topStemSlots[0].cx + 1.4;
+          const lastX = topStemSlots[topStemSlots.length - 1].cx + 1.4;
+          svgBody += `<rect x="${firstX.toFixed(1)}" y="${beamTopY}" width="${Math.max(2, lastX - firstX).toFixed(1)}" height="1.5" fill="${color}"/>`;
+          // Add secondary 16th beam between adjacent 16th-subdivision hits
+          for (let i = 0; i < topStemSlots.length - 1; i++) {
+            if (topStemSlots[i + 1].s - topStemSlots[i].s === 1) {
+              const ax1 = topStemSlots[i].cx + 1.4;
+              const ax2 = topStemSlots[i + 1].cx + 1.4;
+              svgBody += `<rect x="${ax1.toFixed(1)}" y="${(beamTopY + 2.1).toFixed(1)}" width="${Math.max(2, ax2 - ax1).toFixed(1)}" height="1.15" fill="${color}"/>`;
+            }
+          }
+        }
+      }
+    }
+
+    return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg" aria-label="鼓組簡譜與鼓譜">${svgBody}</svg>`;
+  }
+
   BandChart.SVG = {
     renderRestSVG,
     renderSixteenthPatternSVG,
     renderRepeatSignSVG,
     renderStandaloneJianpuSVG,
+    renderAccidentalSVG,
+    renderRhythmDotSVG,
+    hasAnyDrumHit,
+    renderDrumBarNotationSVG,
     convertMelodyPatternToZhuozhuo,
     renderZhuozhuoBarMelodySVG,
     renderSkipBarSVG,

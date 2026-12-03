@@ -149,14 +149,24 @@
       );
     }
 
+    const paintPriority = (el) => {
+      if (el.type === 'skip-bar') return 0;
+      if (el.type === 'repeat' || el.type === 'volta') return 1;
+      return 2;
+    };
+    const orderedElements = [...page.elements].sort((a, b) => paintPriority(a) - paintPriority(b));
+
     let elementsSVG = '';
-    for (const el of page.elements) {
+    for (const el of orderedElements) {
       const color = el.color || '#111827';
       const nearBar = layout.bars[BandChart.findNearestBarIndexForCoords(layout, el.x, el.y)] || { width: G.barWidth, height: G.rowHeight };
       if (el.type === 'chord') {
         const fs = el.fontSize || 17;
         const fw = el.bold === false ? 500 : 700;
-        elementsSVG += `<text x="${el.x}" y="${el.y + fs * 0.35}" text-anchor="start" font-family="'Noto Sans TC', system-ui, sans-serif" font-size="${fs}" font-weight="${fw}" fill="${color}">${escapeXML(el.text || '')}</text>`;
+        const innerChord = BandChart.ChordInput?.formatChordSVGInner
+          ? BandChart.ChordInput.formatChordSVGInner(el.text || '', fs)
+          : escapeXML(el.text || '');
+        elementsSVG += `<text x="${el.x}" y="${el.y + fs * 0.35}" text-anchor="start" font-family="'Noto Sans TC', system-ui, sans-serif" font-size="${fs}" font-weight="${fw}" fill="${color}">${innerChord}</text>`;
       } else if (el.type === 'section') {
         const text = el.text || 'Verse';
         const w = Math.max(46, text.length * 9.5 + 16);
@@ -169,18 +179,39 @@
         </g>`;
       } else if (el.type === 'instrument') {
         const text = el.text || 'Pad';
-        elementsSVG += `<text x="${el.x + 2}" y="${el.y + 12}" font-family="'Noto Sans TC', system-ui, sans-serif" font-size="11" font-weight="700" fill="${color}">${escapeXML(text)}</text>`;
         const isDrum = BandChart.Audio?.normalizeInstrumentKind(text) === 'drum';
-        if (!isDrum && el.melodyMode !== 'chord' && Array.isArray(el.melodyPattern) && el.melodyPattern.some(Boolean)) {
-          const w = Math.max(72, Math.round(nearBar.width - 8));
+        const hasDrumNotation =
+          isDrum && el.showDrumNotation !== false && BandChart.SVG?.hasAnyDrumHit?.(el.drumPattern);
+        const hasMel =
+          !isDrum && el.melodyMode !== 'chord' && Array.isArray(el.melodyPattern) && el.melodyPattern.some(Boolean);
+        if (hasMel || hasDrumNotation) {
+          const cleanLabel = text.replace(/[：:]\s*$/, '');
+          const prefixText = isDrum
+            ? /cross\s*stick/i.test(cleanLabel) && !/^dr\b/i.test(cleanLabel)
+              ? 'CS：'
+              : 'Dr：'
+            : `${cleanLabel}：`;
+          const rowW = Math.max(88, Math.round(nearBar.width - 8));
           const zx = Math.round((nearBar.left + 4) * 10) / 10;
-          const inner = BandChart.SVG.renderZhuozhuoBarMelodySVG(el.melodyPattern, {
-            width: w,
-            height: 24,
-            color,
-            fontSize: 9.5,
-          }).replace(/^<svg[^>]*>/, `<svg x="${zx}" y="${el.y + 15}" width="${w}" height="24" viewBox="0 0 ${w} 24">`);
+          const prefixEstW = Array.from(prefixText).reduce(
+            (acc, ch) => acc + (/[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 11.5 : 7),
+            4
+          );
+          const svgW = Math.max(54, Math.round(rowW - prefixEstW));
+          const svgH = hasDrumNotation ? 25 : 22;
+          elementsSVG += `<text x="${zx}" y="${el.y + 14}" font-family="'Noto Sans TC', system-ui, sans-serif" font-size="11" font-weight="700" fill="${color}">${escapeXML(prefixText)}</text>`;
+          const inner = (hasDrumNotation
+            ? BandChart.SVG.renderDrumBarNotationSVG(el.drumPattern, { width: svgW, height: svgH, color })
+            : BandChart.SVG.renderZhuozhuoBarMelodySVG(el.melodyPattern, {
+                width: svgW,
+                height: svgH,
+                color,
+                fontSize: 9.5,
+              })
+          ).replace(/^<svg[^>]*>/, `<svg x="${zx + prefixEstW}" y="${el.y}" width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}">`);
           elementsSVG += inner;
+        } else {
+          elementsSVG += `<text x="${el.x + 2}" y="${el.y + 12}" font-family="'Noto Sans TC', system-ui, sans-serif" font-size="11" font-weight="700" fill="${color}">${escapeXML(text)}</text>`;
         }
       } else if (el.type === 'rest') {
         const scale = el.scale || 1;
@@ -188,6 +219,19 @@
         const h = 23 * scale;
         const inner = BandChart.SVG.renderRestSVG(el.restId, color)
           .replace(/^<svg[^>]*>/, `<svg x="${el.x - w / 2}" y="${el.y - h / 2}" width="${w}" height="${h}" viewBox="0 0 36 40">`);
+        elementsSVG += inner;
+      } else if (el.type === 'accidental') {
+        const scale = el.scale || 1;
+        const w = 16 * scale;
+        const h = 19 * scale;
+        const inner = BandChart.SVG.renderAccidentalSVG(el.accId || 'sharp', color)
+          .replace(/^<svg[^>]*>/, `<svg x="${el.x - w / 2}" y="${el.y - h / 2}" width="${w}" height="${h}" viewBox="0 0 24 28">`);
+        elementsSVG += inner;
+      } else if (el.type === 'dot') {
+        const scale = el.scale || 1;
+        const sz = 12 * scale;
+        const inner = BandChart.SVG.renderRhythmDotSVG(color)
+          .replace(/^<svg[^>]*>/, `<svg x="${el.x - sz / 2}" y="${el.y - sz / 2}" width="${sz}" height="${sz}" viewBox="0 0 16 16">`);
         elementsSVG += inner;
       } else if (el.type === 'jianpu') {
         const scale = el.scale || 1;
@@ -209,17 +253,17 @@
         const style = el.notationStyle || settings.sixteenthStyle || 'sustained';
         const scales = Array.isArray(el.scales) ? el.scales : [];
         const hasScales = scales.some((s) => String(s || '').trim() !== '');
-        const baseH = hasScales ? (showNums ? 35 : 29) : showNums ? 27 : 21;
+        const baseH = hasScales ? (showNums ? 31 : 25) : showNums ? 23 : 16;
         const w = 27 * scale;
         const h = baseH * scale;
-        const vbH = hasScales ? (showNums ? 63 : 52) : showNums ? 48 : 36;
+        const vbH = hasScales ? (showNums ? 55 : 44) : showNums ? 40 : 28;
         const inner = BandChart.SVG.renderSixteenthPatternSVG(el.patternId, {
           color,
           notationStyle: style,
           showNumbers: showNums,
           scales,
           scaleColor: el.scaleColor || '#1d4ed8',
-        }).replace(/^<svg[^>]*>/, `<svg x="${el.x - w / 2}" y="${el.y - 10.125 * scale}" width="${w}" height="${h}" viewBox="0 0 48 ${vbH}">`);
+        }).replace(/^<svg[^>]*>/, `<svg x="${el.x - w / 2}" y="${el.y - 8 * scale}" width="${w}" height="${h}" viewBox="0 0 48 ${vbH}">`);
         elementsSVG += inner;
       } else if (el.type === 'timesig') {
         const scale = el.scale || 1;

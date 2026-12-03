@@ -101,6 +101,10 @@
         return { x: beatCenterX, y: rhythmThirdY };
       case 'rest':
         return { x: beatCenterX, y: subRowCenterY };
+      case 'accidental':
+        return { x: Math.round(cx * 10) / 10, y: Math.round(cy * 10) / 10 };
+      case 'dot':
+        return { x: Math.round(cx * 10) / 10, y: Math.round(cy * 10) / 10 };
       case 'jianpu': {
         const stems = getSixteenthStemTargets(pageElements);
         let bestStem = null;
@@ -298,7 +302,10 @@
       case 'chord': {
         const fs = el.fontSize || 17;
         const fw = el.bold === false ? 500 : 700;
-        return `<div class="el-chord" style="font-size:${fs}px;font-weight:${fw};color:${color}">${escapeHTML(el.text || 'C')}</div>`;
+        const html = BandChart.ChordInput?.formatChordHTML
+          ? BandChart.ChordInput.formatChordHTML(el.text || 'C')
+          : escapeHTML(el.text || 'C');
+        return `<div class="el-chord" style="font-size:${fs}px;font-weight:${fw};color:${color}">${html}</div>`;
       }
       case 'section': {
         const isSolid = el.style === 'solid';
@@ -310,28 +317,58 @@
       case 'instrument': {
         const txt = String(el.text || 'Pad');
         const isDrum = BandChart.Audio?.normalizeInstrumentKind(txt) === 'drum';
+        const hasDrumNotation =
+          isDrum && el.showDrumNotation !== false && BandChart.SVG?.hasAnyDrumHit?.(el.drumPattern);
         const hasZhuozhuo =
           !isDrum && el.melodyMode !== 'chord' && Array.isArray(el.melodyPattern) && el.melodyPattern.some(Boolean);
-        let zhuozhuoHtml = '';
-        if (hasZhuozhuo) {
+        if (hasZhuozhuo || hasDrumNotation) {
+          const cleanLabel = txt.replace(/[：:]\s*$/, '');
+          const prefixText = isDrum
+            ? /cross\s*stick/i.test(cleanLabel) && !/^dr\b/i.test(cleanLabel)
+              ? 'CS：'
+              : 'Dr：'
+            : `${cleanLabel}：`;
           const barW = el._barWidth || BandChart.GRID.barWidth;
           const barLeft = el._barLeft !== undefined ? el._barLeft : el.x;
           const shiftX = Math.round((barLeft + 4 - el.x) * 10) / 10;
-          const w = Math.max(72, Math.round(barW - 8));
-          zhuozhuoHtml = `<div class="el-inst-zhuozhuo" style="margin-left:${shiftX}px;width:${w}px;">${BandChart.SVG.renderZhuozhuoBarMelodySVG(el.melodyPattern, {
-            width: w,
-            height: 24,
-            color,
-            fontSize: 9.5,
-          })}</div>`;
+          const rowW = Math.max(88, Math.round(barW - 8));
+          const prefixEstW = Array.from(prefixText).reduce(
+            (acc, ch) => acc + (/[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 11.5 : 7),
+            4
+          );
+          const svgW = Math.max(54, Math.round(rowW - prefixEstW));
+          const svgHtml = hasDrumNotation
+            ? BandChart.SVG.renderDrumBarNotationSVG(el.drumPattern, {
+                width: svgW,
+                height: 25,
+                color,
+              })
+            : BandChart.SVG.renderZhuozhuoBarMelodySVG(el.melodyPattern, {
+                width: svgW,
+                height: 22,
+                color,
+                fontSize: 9.5,
+              });
+          return `<div class="el-instrument el-instrument-inline" style="color:${color};margin-left:${shiftX}px;width:${rowW}px;"><span class="el-inst-prefix">${escapeHTML(prefixText)}</span><div class="el-inst-zhuozhuo ${hasDrumNotation ? 'is-drum-score' : ''}">${svgHtml}</div></div>`;
         }
-        return `<div class="el-instrument" style="color:${color}"><div>${escapeHTML(txt)}</div>${zhuozhuoHtml}</div>`;
+        return `<div class="el-instrument" style="color:${color}"><div>${escapeHTML(txt)}</div></div>`;
       }
       case 'rest': {
         const scale = el.scale || 1;
         const w = Math.round(20 * scale);
         const h = Math.round(23 * scale);
         return `<div class="el-rest" style="width:${w}px;height:${h}px">${BandChart.SVG.renderRestSVG(el.restId, color)}</div>`;
+      }
+      case 'accidental': {
+        const scale = el.scale || 1;
+        const w = Math.round(16 * scale);
+        const h = Math.round(19 * scale);
+        return `<div class="el-accidental" style="width:${w}px;height:${h}px">${BandChart.SVG.renderAccidentalSVG(el.accId || 'sharp', color)}</div>`;
+      }
+      case 'dot': {
+        const scale = el.scale || 1;
+        const sz = Math.round(12 * scale);
+        return `<div class="el-dot" style="width:${sz}px;height:${sz}px">${BandChart.SVG.renderRhythmDotSVG(color)}</div>`;
       }
       case 'jianpu': {
         const scale = el.scale || 1;
@@ -345,7 +382,7 @@
         const style = el.notationStyle || settings.sixteenthStyle || 'sustained';
         const scales = Array.isArray(el.scales) ? el.scales : [];
         const hasScales = scales.some((s) => String(s || '').trim() !== '');
-        const baseH = hasScales ? (showNums ? 35 : 29) : showNums ? 27 : 21;
+        const baseH = hasScales ? (showNums ? 31 : 25) : showNums ? 23 : 16;
         const w = Math.round(27 * scale);
         const h = Math.round(baseH * scale);
         return `<div class="el-sixteenth" style="width:${w}px;height:${h}px">${BandChart.SVG.renderSixteenthPatternSVG(el.patternId, {
@@ -388,6 +425,8 @@
         const width = Math.round(spanBars * baseW);
         return `<div class="el-volta" style="width:${width}px;border-color:${color};color:${color}">
           <span class="el-volta-label">${escapeHTML(el.label || '1.')}</span>
+          <span class="el-volta-bars-badge no-print">${spanBars}小節</span>
+          <span class="el-volta-resize no-print" title="左右拖曳調整 1房/2房 寬度（每格 0.5 小節）" data-resize-id="${el.id}"></span>
         </div>`;
       }
       case 'skip-bar': {
@@ -593,6 +632,8 @@
       this.dragState = null;
       this.marqueeState = null;
       this.panState = null;
+      this.pinchState = null;
+      this.pinchCooldownUntil = 0;
       this.startBarIndex = 0;
       this.inlineEditor = null;
 
@@ -740,6 +781,7 @@
       const stage = this.container.closest('.sheet-stage');
       if (stage) {
         stage.addEventListener('pointerdown', (e) => {
+          if (this.pinchState || (e.pointerType === 'touch' && Date.now() < this.pinchCooldownUntil)) return;
           const isBackdrop = e.target === stage || e.target === this.container;
           if (isBackdrop || this.toolMode === 'pan' || e.button === 1) {
             if (e.pointerType === 'touch' && !isBackdrop && this.toolMode !== 'pan') return;
@@ -756,6 +798,130 @@
             }
           }
         });
+
+        // Trackpad Pinch-to-Zoom (Ctrl/Cmd + Wheel) & Safari Trackpad/Touch Gestures
+        let lastWheelPinchTime = 0;
+        stage.addEventListener(
+          'wheel',
+          (e) => {
+            if (!e.ctrlKey && !e.metaKey) return;
+            e.preventDefault();
+            lastWheelPinchTime = Date.now();
+            const sensitivity = e.deltaMode === 1 ? 0.05 : 0.0085;
+            const factor = Math.exp(-e.deltaY * sensitivity);
+            this.setZoomAtPoint(this.zoom * factor, e.clientX, e.clientY);
+          },
+          { passive: false }
+        );
+
+        let safariGestureStartZoom = null;
+        stage.addEventListener(
+          'gesturestart',
+          (e) => {
+            e.preventDefault();
+            safariGestureStartZoom = this.zoom;
+          },
+          { passive: false }
+        );
+        stage.addEventListener(
+          'gesturechange',
+          (e) => {
+            e.preventDefault();
+            if (Date.now() - lastWheelPinchTime < 80 || this.pinchState) return;
+            if (safariGestureStartZoom === null) safariGestureStartZoom = this.zoom;
+            const rect = stage.getBoundingClientRect();
+            const cx = typeof e.clientX === 'number' && e.clientX > 0 ? e.clientX : rect.left + stage.clientWidth / 2;
+            const cy = typeof e.clientY === 'number' && e.clientY > 0 ? e.clientY : rect.top + stage.clientHeight / 2;
+            this.setZoomAtPoint(safariGestureStartZoom * (e.scale || 1), cx, cy);
+          },
+          { passive: false }
+        );
+        stage.addEventListener(
+          'gestureend',
+          (e) => {
+            e.preventDefault();
+            safariGestureStartZoom = null;
+          },
+          { passive: false }
+        );
+
+        // iPad / Touch 2-Finger Pinch-to-Zoom & 2-Finger Pan
+        const getTouchPair = (touches) => {
+          const t0 = touches[0];
+          const t1 = touches[1];
+          return {
+            dist: Math.max(12, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)),
+            midX: (t0.clientX + t1.clientX) / 2,
+            midY: (t0.clientY + t1.clientY) / 2,
+          };
+        };
+
+        const cancelSingleFingerInteractions = () => {
+          clearTimeout(this.touchLongPressTimer);
+          this.touchLongPressTimer = null;
+          this.touchStartPt = null;
+          this.dragState = null;
+          this.marqueeState = null;
+          this.marqueeEl?.classList.add('hidden');
+          this.panState = null;
+          stage.classList.remove('is-panning');
+          this.handwriting?.cancelActiveStroke?.();
+        };
+
+        stage.addEventListener(
+          'touchstart',
+          (e) => {
+            if (e.touches && e.touches.length === 2) {
+              e.preventDefault();
+              cancelSingleFingerInteractions();
+              const pair = getTouchPair(e.touches);
+              this.pinchState = {
+                startDist: pair.dist,
+                startZoom: this.zoom,
+                lastMidX: pair.midX,
+                lastMidY: pair.midY,
+              };
+            }
+          },
+          { passive: false }
+        );
+
+        stage.addEventListener(
+          'touchmove',
+          (e) => {
+            if (e.touches && e.touches.length === 2) {
+              e.preventDefault();
+              const pair = getTouchPair(e.touches);
+              if (!this.pinchState) {
+                cancelSingleFingerInteractions();
+                this.pinchState = {
+                  startDist: pair.dist,
+                  startZoom: this.zoom,
+                  lastMidX: pair.midX,
+                  lastMidY: pair.midY,
+                };
+                return;
+              }
+              stage.scrollLeft += this.pinchState.lastMidX - pair.midX;
+              stage.scrollTop += this.pinchState.lastMidY - pair.midY;
+              this.pinchState.lastMidX = pair.midX;
+              this.pinchState.lastMidY = pair.midY;
+
+              const nextZoom = this.pinchState.startZoom * (pair.dist / this.pinchState.startDist);
+              this.setZoomAtPoint(nextZoom, pair.midX, pair.midY);
+            }
+          },
+          { passive: false }
+        );
+
+        const endPinch = (e) => {
+          if (this.pinchState && (!e.touches || e.touches.length < 2)) {
+            this.pinchState = null;
+            this.pinchCooldownUntil = Date.now() + 260;
+          }
+        };
+        stage.addEventListener('touchend', endPinch, { passive: true });
+        stage.addEventListener('touchcancel', endPinch, { passive: true });
       }
 
       window.addEventListener('pointermove', (e) => this.onWindowPointerMove(e));
@@ -835,11 +1001,30 @@
 
     setZoom(zoom) {
       const layout = this.layout || BandChart.computePageLayout(this.store.state.song);
-      this.zoom = Math.max(0.5, Math.min(1.8, zoom));
+      this.zoom = Math.max(0.4, Math.min(2.4, Math.round(zoom * 1000) / 1000));
       this.sheetEl.style.transform = `scale(${this.zoom})`;
-      this.sheetEl.style.transformOrigin = 'top center';
+      this.sheetEl.style.transformOrigin = 'top left';
       this.container.style.width = `${Math.round(layout.pageWidth * this.zoom)}px`;
       this.container.style.height = `${Math.round(layout.pageHeight * this.zoom)}px`;
+      this.onZoomChange?.(this.zoom);
+    }
+
+    setZoomAtPoint(nextZoom, clientX, clientY) {
+      const stage = this.container.closest('.sheet-stage');
+      if (!stage) {
+        this.setZoom(nextZoom);
+        return;
+      }
+      const prevZoom = this.zoom || 1;
+      const rectBefore = this.sheetEl.getBoundingClientRect();
+      const sheetX = (clientX - rectBefore.left) / prevZoom;
+      const sheetY = (clientY - rectBefore.top) / prevZoom;
+
+      this.setZoom(nextZoom);
+
+      const rectAfter = this.sheetEl.getBoundingClientRect();
+      stage.scrollLeft += rectAfter.left + sheetX * this.zoom - clientX;
+      stage.scrollTop += rectAfter.top + sheetY * this.zoom - clientY;
     }
 
     setToolMode(mode, placingTemplate = null) {
@@ -942,7 +1127,7 @@
     getAnchorClass(el) {
       if (el.type === 'chord') return 'anchor-left-center';
       if (el.type === 'sixteenth') return 'anchor-rhythm';
-      if (el.type === 'rest' || el.type === 'jianpu' || el.type === 'timesig') {
+      if (el.type === 'rest' || el.type === 'jianpu' || el.type === 'timesig' || el.type === 'accidental' || el.type === 'dot') {
         return 'anchor-center';
       }
       if (el.type === 'repeat') {
@@ -956,6 +1141,7 @@
     }
 
     onSheetPointerDown(e) {
+      if (this.pinchState || (e.pointerType === 'touch' && Date.now() < this.pinchCooldownUntil)) return;
       // Ignore header inputs
       if (e.target.closest('.header-inputs-layer') || e.target.closest('.inline-chord-editor')) return;
 
@@ -1024,7 +1210,11 @@
           }
           const barIdx = this.getBarIndexAtCoords(pt.x, pt.y);
           if (barIdx !== null) {
-            this.onOpenBarHub?.(barIdx);
+            if (this.onBarContextMenu) {
+              this.onBarContextMenu(barIdx, e.clientX, e.clientY);
+            } else {
+              this.onOpenBarHub?.(barIdx);
+            }
           }
         }, 480);
       }
@@ -1032,6 +1222,34 @@
       if (this.toolMode === 'place' && this.placingTemplate) {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         e.preventDefault();
+        if (this.placingTemplate.type === 'accidental' && BandChart.ChordInput?.applyAccidentalToChord) {
+          const chords = this.store.getActivePage().elements.filter((el) => el.type === 'chord');
+          let targetChord = null;
+          let bestDist = Infinity;
+          for (const c of chords) {
+            if (pt.x >= c.x - 18 && pt.x <= c.x + 76 && Math.abs(pt.y - c.y) <= 28) {
+              const dist = Math.hypot(pt.x - (c.x + 12), pt.y - c.y);
+              if (dist < bestDist) {
+                bestDist = dist;
+                targetChord = c;
+              }
+            }
+          }
+          if (targetChord) {
+            const nextText = BandChart.ChordInput.applyAccidentalToChord(
+              targetChord.text,
+              this.placingTemplate.accId || 'sharp'
+            );
+            this.selectedId = targetChord.id;
+            if (nextText !== targetChord.text) {
+              this.store.updateElement(targetChord.id, { text: nextText });
+            } else {
+              this.updateSelectionClasses();
+            }
+            this.onAccidentalApplied?.(targetChord.text, nextText);
+            return;
+          }
+        }
         const pos = this.computePlacementCoords(pt.x, pt.y, this.placingTemplate, e.shiftKey);
         const align = computeAlignment(pos.x, pos.y, this.store.getActivePage().elements, null, e.shiftKey, this.placingTemplate.type, layout);
         let finalX = align.x;
@@ -1078,6 +1296,28 @@
 
       // Select mode
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      const voltaResizeNode = e.target.closest('.el-volta-resize');
+      if (voltaResizeNode) {
+        e.preventDefault();
+        const id = voltaResizeNode.dataset.resizeId || voltaResizeNode.closest('.chart-element')?.dataset.id;
+        const page = this.store.getActivePage();
+        const item = page.elements.find((x) => x.id === id);
+        if (item && item.type === 'volta') {
+          const barIdx = BandChart.findNearestBarIndexForCoords(layout, item.x, item.y);
+          const barW = (layout.bars[barIdx] && layout.bars[barIdx].width) || BandChart.GRID.barWidth;
+          this.selectedIds = new Set([id]);
+          this.voltaResizeState = {
+            id,
+            startX: pt.x,
+            origSpanBars: Math.max(0.5, Math.min(6, Number(item.spanBars) || 1)),
+            barW,
+            snapshotPushed: false,
+          };
+          this.updateSelectionClasses();
+          this.onStateNotify?.();
+          return;
+        }
+      }
       const elNode = e.target.closest('.chart-element');
       if (elNode) {
         e.preventDefault();
@@ -1203,6 +1443,22 @@
 
           this.updateMarqueeSelection(left, top, left + width, top + height);
         }
+        return;
+      }
+
+      if (this.voltaResizeState) {
+        const pt = this.getSheetCoords(e.clientX, e.clientY);
+        const dx = pt.x - this.voltaResizeState.startX;
+        const deltaBars = dx / (this.voltaResizeState.barW || BandChart.GRID.barWidth);
+        const nextSpan = Math.max(
+          0.5,
+          Math.min(6, Math.round((this.voltaResizeState.origSpanBars + deltaBars) * 2) / 2)
+        );
+        if (!this.voltaResizeState.snapshotPushed) {
+          this.store.pushHistory();
+          this.voltaResizeState.snapshotPushed = true;
+        }
+        this.store.updateElement(this.voltaResizeState.id, { spanBars: nextSpan }, false);
         return;
       }
 
@@ -1336,6 +1592,11 @@
 
       if (this.barDragAnchor !== null) {
         this.barDragAnchor = null;
+        this.onStateNotify?.();
+      }
+
+      if (this.voltaResizeState) {
+        this.voltaResizeState = null;
         this.onStateNotify?.();
       }
 
@@ -1571,12 +1832,21 @@
 
     openInlineChordEditor(x, y) {
       this.closeInlineEditor(true);
+      const layout = this.layout || BandChart.computePageLayout(this.store.state.song);
+      const barIdx = BandChart.findNearestBarIndexForCoords(layout, x, y);
+      const barObj = layout.bars[barIdx];
+      let targetX = x;
+      if (barObj && Math.abs(y - barObj.top) <= 32) {
+        const slotW = barObj.width / 8;
+        const s8 = Math.max(0, Math.min(7, Math.floor((x - barObj.left) / slotW)));
+        targetX = Math.round((barObj.left + s8 * slotW + 2) * 10) / 10;
+      }
 
       const input = document.createElement('input');
       input.type = 'text';
       input.className = 'inline-chord-editor is-left-aligned';
       input.placeholder = '和弦/文字';
-      input.style.left = `${x}px`;
+      input.style.left = `${targetX}px`;
       input.style.top = `${y}px`;
       this.elementsLayer.appendChild(input);
       input.focus();
@@ -1605,7 +1875,7 @@
           const created = this.store.addElement({
             type: 'chord',
             text: val,
-            x,
+            x: targetX,
             y,
             fontSize: 17,
             color: '#111827',
@@ -1942,7 +2212,7 @@
               viewEl = { ...el, _barLeft: bObj.left, _barWidth: bObj.width, _barHeight: bObj.height };
             }
           }
-          return `<div class="chart-element ${anchor} ${isSelected ? 'is-selected' : ''}" data-id="${el.id}" style="left:${el.x}px;top:${el.y}px;${this.getElementExtraStyle(el)}">${buildElementInnerHTML(viewEl, settings)}</div>`;
+          return `<div class="chart-element ${anchor} ${isSelected ? 'is-selected' : ''}" data-id="${el.id}" data-type="${el.type}" style="left:${el.x}px;top:${el.y}px;${this.getElementExtraStyle(el)}">${buildElementInnerHTML(viewEl, settings)}</div>`;
         })
         .join('');
       this.elementsLayer.innerHTML = html;

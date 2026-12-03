@@ -399,6 +399,7 @@
       this.isDrawing = false;
       this.activeStroke = null;
       this.erasedIdsInGesture = new Set();
+      this.activeTouchPointers = new Set();
 
       this.setupCanvasResolution();
       this.bindEvents();
@@ -462,7 +463,23 @@
       window.addEventListener('pointercancel', (e) => this.onPointerUp(e));
     }
 
+    cancelActiveStroke() {
+      clearTimeout(this.recognizeTimer);
+      this.pendingStrokeIds = [];
+      this.isDrawing = false;
+      this.activeStroke = null;
+      this.erasedIdsInGesture.clear();
+      this.render();
+    }
+
     onPointerDown(e) {
+      if (e.pointerType === 'touch') {
+        this.activeTouchPointers.add(e.pointerId);
+        if (this.activeTouchPointers.size >= 2) {
+          this.cancelActiveStroke();
+          return;
+        }
+      }
       if (this.mode === 'off') return;
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       e.preventDefault();
@@ -487,6 +504,10 @@
     }
 
     onPointerMove(e) {
+      if (this.activeTouchPointers.size >= 2) {
+        this.cancelActiveStroke();
+        return;
+      }
       if (!this.isDrawing) return;
       const pt = this.getCanvasPoint(e);
 
@@ -505,7 +526,10 @@
       this.render();
     }
 
-    onPointerUp() {
+    onPointerUp(e) {
+      if (e && e.pointerType === 'touch') {
+        this.activeTouchPointers.delete(e.pointerId);
+      }
       if (!this.isDrawing) return;
       this.isDrawing = false;
 

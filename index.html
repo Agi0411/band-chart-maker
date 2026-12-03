@@ -163,8 +163,11 @@
         <label id="insp-volta-span-wrap" class="inline-control hidden">
           <span>跨小節</span>
           <select id="insp-volta-span">
+            <option value="0.5">0.5 小節</option>
             <option value="1">1 小節</option>
+            <option value="1.5">1.5 小節</option>
             <option value="2">2 小節</option>
+            <option value="2.5">2.5 小節</option>
             <option value="3">3 小節</option>
             <option value="4">4 小節</option>
             <option value="5">5 小節</option>
@@ -306,6 +309,12 @@
             <div class="chord-group-label">常用借用 / 變化和弦</div>
             <div id="chords-borrowed-grid" class="chip-grid"></div>
 
+            <div class="subsection-header" style="margin-top:8px;">
+              <h3>和弦升降記號 (作用於和弦)</h3>
+              <span class="section-hint">套用於已選和弦或點擊譜面和弦</span>
+            </div>
+            <div id="accidentals-grid" class="symbol-grid accidentals-grid"></div>
+
             <div class="inline-creator compact">
               <div class="creator-row">
                 <select id="cb-acc" aria-label="升降記號">
@@ -343,6 +352,7 @@
                   <option value="">自然</option>
                   <option value="#">#</option>
                   <option value="b">b</option>
+                  <option value="♮">♮ 還原</option>
                 </select>
               </label>
               <label class="inline-control">
@@ -360,10 +370,11 @@
           <!-- Section 2: Rests & 16th Syncopation Patterns -->
           <section class="palette-section hidden" data-section="rhythm">
             <div class="section-header">
-              <h2>休止符</h2>
-              <span class="section-hint">1分 / 2分 / 4分 / 8分 / 16分 / 32分</span>
+              <h2>休止符與附點</h2>
+              <span class="section-hint">含 2分/4分/8分附點與獨立附點記號</span>
             </div>
             <div id="rests-grid" class="symbol-grid rests-grid"></div>
+            <div id="rhythm-dots-grid" class="symbol-grid dots-grid" style="margin-top:6px;"></div>
 
             <div class="subsection-header">
               <h3>基本 16 種切分音 (16分音符拍點)</h3>
@@ -382,6 +393,9 @@
               </label>
             </div>
             <div id="sixteenth-grid" class="symbol-grid sixteenth-grid"></div>
+            <div class="hint-text" style="margin-top:8px;line-height:1.45;">
+              ⌨️ <strong>MuseScore 切分音快捷鍵</strong>：<code>3</code> 16分、<code>4</code> 8分、<code>5</code> 4分、<code>6</code> 2分、<code>7</code> 全、<code>0</code> 休止、<code>.</code> 附點、<code>Q / W</code> 加細／加寬節奏、<code>[ / ]</code> 切換 16 種切分音
+            </div>
           </section>
 
           <!-- Section 3: Time Signature, Repeats (incl. 1房/2房), Modulation -->

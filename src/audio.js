@@ -1083,7 +1083,41 @@
       for (const el of page.elements) {
         if (el.type === 'skip-bar') continue;
         const idx = BandChart.findNearestBarIndexForCoords(layout, el.x, el.y);
-        bars[idx].items.push(el);
+        const bar = bars[idx];
+        if (!bar) continue;
+
+        if (el.type === 'repeat') {
+          const nearLeft = Math.abs(el.x - bar.left) <= 10;
+          const nearRight = Math.abs(el.x - bar.right) <= 10;
+          if (el.signId === 'repeat-start') {
+            const targetIdx = nearRight && idx + 1 < bars.length && bars[idx + 1].row === bar.row ? idx + 1 : idx;
+            bars[targetIdx].items.push({ ...el, _repeatStart: true });
+          } else if (el.signId === 'repeat-end' || el.signId === 'final-bar' || el.signId === 'double-bar') {
+            const targetIdx = nearLeft && idx > 0 && bars[idx - 1].row === bar.row ? idx - 1 : idx;
+            bars[targetIdx].items.push({ ...el, _repeatEnd: el.signId === 'repeat-end' });
+          } else if (el.signId === 'repeat-both') {
+            if (nearRight && idx + 1 < bars.length && bars[idx + 1].row === bar.row) {
+              bars[idx].items.push({ ...el, _repeatEnd: true });
+              bars[idx + 1].items.push({ ...el, _repeatStart: true });
+            } else if (nearLeft && idx > 0 && bars[idx - 1].row === bar.row) {
+              bars[idx - 1].items.push({ ...el, _repeatEnd: true });
+              bars[idx].items.push({ ...el, _repeatStart: true });
+            } else {
+              bars[idx].items.push({ ...el, _repeatStart: true, _repeatEnd: true });
+            }
+          } else {
+            bars[idx].items.push(el);
+          }
+          continue;
+        }
+
+        if (el.type === 'volta') {
+          bar.voltaStart = {
+            label: String(el.label || '1.').trim(),
+            spanBars: Math.max(1, Math.min(6, Number(el.spanBars) || 1)),
+          };
+        }
+        bar.items.push(el);
       }
 
       let lastNonEmpty = -1;
@@ -1136,11 +1170,11 @@
         }
       }
 
-      const activeBars = bars.slice(startBarIndex, lastNonEmpty + 1).filter((bar) => !bar.skipped);
+      const activeBars = this.buildPlaybackBarSequence(bars, startBarIndex, lastNonEmpty);
       if (activeBars.length === 0) return;
 
       this.isPlaying = true;
-      let cursorTime = ctx.currentTime + 0.015;
+      let cursorTime = ctx.currentTime + 0.04;
       const totalStart = cursorTime;
 
       activeBars.forEach((barObj) => {
@@ -1322,7 +1356,12 @@
 
         const chordEvents = chords
           .map((c) => {
-            const beatPos = Math.max(0, Math.min(runningBeats - 0.05, (c.x - barObj.left) / beatW));
+            const barW = barObj.width || G.barWidth;
+            const slotsPerBar = Math.max(2, runningBeats * 2);
+            const rawSlot = ((c.x - barObj.left) / barW) * slotsPerBar;
+            // Quantize to visual 8th-note grid slot so chord playback locks onto metronome/drum beats
+            const slotIdx = Math.max(0, Math.min(slotsPerBar - 1, Math.floor(Math.max(0, rawSlot + 0.08))));
+            const beatPos = slotIdx * 0.5;
             const midis = parseChordToMidis(c.text, runningKeySemi);
             return { beatPos, midis, el: c };
           })
@@ -1360,8 +1399,10 @@
               const matching16 = sixteenths.find((s) => Math.abs((s.x - barObj.left) / beatW - Math.floor(ce.beatPos) - 0.5) < 0.6);
               if (matching16 && matching16.patternId !== '0' && (!matching16.scales || !matching16.scales.some(Boolean))) {
                 const slots = BandChart.SVG.getPatternNoteSlots(matching16.patternId);
+                const beatAnchorTime =
+                  ce.beatPos % 1 === 0 ? evTime : barStartTime + Math.floor(ce.beatPos) * beatSec;
                 slots.forEach((slotIdx) => {
-                  playChordLayer(ce.midis, evTime + slotIdx * sub16Sec, sub16Sec * 1.6);
+                  playChordLayer(ce.midis, beatAnchorTime + slotIdx * sub16Sec, sub16Sec * 1.6);
                 });
               } else {
                 playChordLayer(ce.midis, evTime, dur);
@@ -1412,6 +1453,124 @@
           this.stop();
         }, totalMs)
       );
+    }
+
+    /**
+     * Expands bars from startBarIndex..lastNonEmpty into exact playback order,
+     * honoring skip-bar, repeat-start (||:), repeat-end (:||), repeat-both (:||:),
+     * 1./2. volta endings, Segno / D.S. al Coda / To Coda / Coda, and D.C. al Fine / Fine.
+     */
+    buildPlaybackBarSequence(bars, startBarIndex = 0, lastNonEmpty = bars.length - 1) {
+      if (!Array.isArray(bars) || lastNonEmpty < startBarIndex) return [];
+
+      let segnoBarIdx = null;
+      let codaBarIdx = null;
+      let repeatStartBar = 0;
+
+      for (let i = 0; i <= lastNonEmpty; i++) {
+        const items = bars[i].items || [];
+        for (const it of items) {
+          if (it.type === 'repeat') {
+            if (it.signId === 'segno' && segnoBarIdx === null) segnoBarIdx = i;
+            if (it.signId === 'coda' && codaBarIdx === null) codaBarIdx = i;
+            if (i < startBarIndex && (it._repeatStart || it.signId === 'repeat-start')) {
+              repeatStartBar = i;
+            }
+          }
+        }
+      }
+
+      const seq = [];
+      const repeatedEnds = new Set();
+      const jumpedDS = new Set();
+      let voltaPass = 1;
+      let alCodaActive = false;
+      let alFineActive = false;
+      let cur = startBarIndex;
+      const maxSteps = Math.max(64, (lastNonEmpty + 1) * 6);
+
+      while (cur >= 0 && cur <= lastNonEmpty && seq.length < maxSteps) {
+        const bar = bars[cur];
+        if (!bar || bar.skipped) {
+          cur++;
+          continue;
+        }
+
+        // Skip earlier volta ending (e.g. 1.) when on pass >= 2
+        if (bar.voltaStart) {
+          const vLbl = bar.voltaStart.label || '';
+          const matchNum = vLbl.match(/^(\d+)/);
+          const vPass = matchNum ? Number(matchNum[1]) : 1;
+          if (voltaPass > vPass && cur + bar.voltaStart.spanBars <= lastNonEmpty) {
+            cur += bar.voltaStart.spanBars;
+            continue;
+          }
+          if (vPass >= 2 && voltaPass >= 2) {
+            voltaPass = 1; // exited repeat loop onto final ending
+          }
+        }
+
+        const items = bar.items || [];
+        let hasRepeatStart = false;
+        let hasRepeatEnd = false;
+        let hasDS = false;
+        let hasDC = false;
+        let hasToCoda = false;
+        let hasFine = false;
+
+        for (const it of items) {
+          if (it.type !== 'repeat') continue;
+          if (it._repeatStart || it.signId === 'repeat-start') hasRepeatStart = true;
+          if (it._repeatEnd || it.signId === 'repeat-end') hasRepeatEnd = true;
+          if (it.signId === 'ds') hasDS = true;
+          if (it.signId === 'dc') hasDC = true;
+          if (it.signId === 'to-coda') hasToCoda = true;
+          if (it.signId === 'fine') hasFine = true;
+        }
+
+        if (hasRepeatStart) {
+          repeatStartBar = cur;
+        }
+
+        seq.push(bar);
+
+        if (alFineActive && hasFine) {
+          break;
+        }
+        if (alCodaActive && hasToCoda && codaBarIdx !== null) {
+          alCodaActive = false;
+          cur = codaBarIdx;
+          continue;
+        }
+        if (hasRepeatEnd && !repeatedEnds.has(cur)) {
+          repeatedEnds.add(cur);
+          voltaPass = 2;
+          cur = repeatStartBar;
+          continue;
+        }
+        if (hasDS && !jumpedDS.has(cur)) {
+          jumpedDS.add(cur);
+          repeatedEnds.clear();
+          voltaPass = 1;
+          alCodaActive = true;
+          alFineActive = true;
+          cur = segnoBarIdx !== null ? segnoBarIdx : 0;
+          continue;
+        }
+        if (hasDC && !jumpedDS.has(cur)) {
+          jumpedDS.add(cur);
+          repeatedEnds.clear();
+          voltaPass = 1;
+          alCodaActive = true;
+          alFineActive = true;
+          cur = 0;
+          continue;
+        }
+
+        cur++;
+      }
+
+      return seq;
     }
 
     auditionJianpu(token, keyStr, instrument = 'piano') {

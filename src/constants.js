@@ -103,13 +103,49 @@
     "3'", "2'", "1'", '7', '6', '5', '4', '3', '2', '1', '7.', '6.', '5.', '-', '0',
   ];
 
+  // One full 12-note octave position (including black keys) for + / - position shifting
+  BandChart.MELODY_OCTAVE_KEYS = [
+    { deg: '1', black: false, label: '1', enh: '' },
+    { deg: '#1', black: true, label: '#1', enh: 'b2' },
+    { deg: '2', black: false, label: '2', enh: '' },
+    { deg: '#2', black: true, label: '#2', enh: 'b3' },
+    { deg: '3', black: false, label: '3', enh: '' },
+    { deg: '4', black: false, label: '4', enh: '' },
+    { deg: '#4', black: true, label: '#4', enh: 'b5' },
+    { deg: '5', black: false, label: '5', enh: '' },
+    { deg: '#5', black: true, label: '#5', enh: 'b6' },
+    { deg: '6', black: false, label: '6', enh: '' },
+    { deg: '#6', black: true, label: '#6', enh: 'b7' },
+    { deg: '7', black: false, label: '7', enh: '' },
+  ];
+
+  BandChart.formatJianpuAtOctave = function formatJianpuAtOctave(baseDeg, octShift = 0) {
+    if (baseDeg === '-' || baseDeg === '0') return baseDeg;
+    const clamped = Math.max(-2, Math.min(2, Number(octShift) || 0));
+    const octSuffix = clamped > 0 ? "'".repeat(clamped) : clamped < 0 ? '.'.repeat(Math.abs(clamped)) : '';
+    return `${baseDeg}${octSuffix}`;
+  };
+
   BandChart.REST_TYPES = [
     { id: 'whole', label: '全休止 (1分)', short: '1分' },
     { id: 'half', label: '二分休止 (2分)', short: '2分' },
+    { id: 'half-dot', label: '附點二分休止 (2分.)', short: '2分附點' },
     { id: 'quarter', label: '四分休止 (4分)', short: '4分' },
+    { id: 'quarter-dot', label: '附點四分休止 (4分.)', short: '4分附點' },
     { id: 'eighth', label: '八分休止 (8分)', short: '8分' },
+    { id: 'eighth-dot', label: '附點八分休止 (8分.)', short: '8分附點' },
     { id: 'sixteenth', label: '十六分休止 (16分)', short: '16分' },
     { id: 'thirtysecond', label: '三十二分休止 (32分)', short: '32分' },
+  ];
+
+  BandChart.RHYTHM_DOTS = [
+    { id: 'dot', label: '附點記號 •（貼於音符/休止符右側）', short: '附點 •' },
+  ];
+
+  BandChart.ACCIDENTALS = [
+    { id: 'sharp', symbol: '♯', label: '升記號 ♯ (#)' },
+    { id: 'flat', symbol: '♭', label: '降記號 ♭ (b)' },
+    { id: 'natural', symbol: '♮', label: '還原記號 ♮' },
   ];
 
   // Exact 16 combinations of 16th-note subdivisions requested by the user
@@ -519,11 +555,47 @@
   function normalizeChordText(raw) {
     let s = String(raw || '').trim();
     if (!s) return '';
-    s = s.replace(/♯/g, '#').replace(/♭/g, 'b');
-    // Normalize lowercase note letters e.g. cm7 -> Cm7, c/e -> C/E
-    s = s.replace(/^([#b]?)([a-g])/, (_m, acc, letCh) => `${acc}${letCh.toUpperCase()}`);
+    s = s.replace(/♯/g, '#').replace(/♭/g, 'b').replace(/⁷/g, '7');
+    // Normalize lowercase letter chords (cm7 -> Cm7, bm7 -> Bm7), but preserve degree flats (b3, b7, bIII)
+    if (!/^b(?:[1-7]|VII|III|VI|IV|II|V|I)/.test(s)) {
+      s = s.replace(/^([#b]?)([a-g])/, (_m, acc, letCh) => `${acc}${letCh.toUpperCase()}`);
+    }
     s = s.replace(/\/([#b]?)([a-g])$/, (_m, acc, letCh) => `/${acc}${letCh.toUpperCase()}`);
     return s;
+  }
+
+  function escapeChordHTML(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function splitDegreeDom7(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    const m = s.match(/^([#b]?[1-7])(?:7|⁷)((?:sus[24]|add\d+|b5|#5|b9|#9)?(?:\/.*)?)$/);
+    if (!m) return null;
+    return { prefix: m[1], sup: '7', suffix: m[2] || '' };
+  }
+
+  function formatChordHTML(raw) {
+    const parts = splitDegreeDom7(raw);
+    if (!parts) return escapeChordHTML(raw);
+    return `${escapeChordHTML(parts.prefix)}<sup class="chord-dom7-sup">${parts.sup}</sup>${escapeChordHTML(parts.suffix)}`;
+  }
+
+  function formatChordSVGInner(raw, fontSize = 17) {
+    const parts = splitDegreeDom7(raw);
+    if (!parts) return escapeChordHTML(raw);
+    const fs = Number(fontSize) || 17;
+    const supFs = Math.round(fs * 0.64 * 10) / 10;
+    const dyUp = Math.round(fs * 0.34 * 10) / 10;
+    const tail = parts.suffix
+      ? `<tspan dy="${dyUp}" font-size="${fs}">${escapeChordHTML(parts.suffix)}</tspan>`
+      : '';
+    return `${escapeChordHTML(parts.prefix)}<tspan dy="-${dyUp}" font-size="${supFs}">${parts.sup}</tspan>${tail}`;
   }
 
   function isValidChordText(raw) {
@@ -601,10 +673,43 @@
     return [];
   }
 
+  function applyAccidentalToChord(raw, accAction = 'sharp') {
+    const s = normalizeChordText(raw);
+    if (!s) return s;
+
+    const nextAcc = (curAcc) => {
+      if (accAction === 'natural') return '';
+      if (accAction === 'sharp') return curAcc === 'b' ? '' : '#';
+      if (accAction === 'flat') return curAcc === '#' ? '' : 'b';
+      return curAcc;
+    };
+
+    const degMatch = s.match(/^([#b]?)([1-7])(.*)$/);
+    if (degMatch) {
+      return `${nextAcc(degMatch[1])}${degMatch[2]}${degMatch[3]}`;
+    }
+
+    const romMatch = s.match(/^([#b]?)(VII|III|VI|IV|II|V|I)(.*)$/);
+    if (romMatch) {
+      return `${nextAcc(romMatch[1])}${romMatch[2]}${romMatch[3]}`;
+    }
+
+    const letMatch = s.match(/^([A-G])([#b]?)(.*)$/);
+    if (letMatch) {
+      return `${letMatch[1]}${nextAcc(letMatch[2])}${letMatch[3]}`;
+    }
+
+    return s;
+  }
+
   BandChart.ChordInput = {
     isValidChordText,
     normalizeChordText,
     getChordSuggestions,
+    splitDegreeDom7,
+    formatChordHTML,
+    formatChordSVGInner,
+    applyAccidentalToChord,
   };
 
   // Shared Chord Smart Autocomplete + Anti-Error Validation Helper
@@ -678,7 +783,7 @@
         const row = document.createElement('button');
         row.type = 'button';
         row.className = `chord-suggest-item ${idx === highlightIdx ? 'is-highlighted' : ''}`;
-        row.innerHTML = `<strong>${sug.chord}</strong><span>${sug.desc}</span>`;
+        row.innerHTML = `<strong>${formatChordHTML(sug.chord)}</strong><span>${sug.desc}</span>`;
         row.addEventListener('pointerdown', (ev) => {
           ev.preventDefault();
           suppressBlur = true;
