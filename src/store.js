@@ -28,6 +28,8 @@
         drumSoundMode: 'electronic',
         lineup: BandChart.DEFAULT_INSTRUMENTS.map((i) => ({ id: i.id, label: i.label, color: i.color })),
         gridConfig: {
+          barsPerRow: null,
+          rowBarsMap: {},
           globalWidthDelta: 0,
           globalHeightDelta: 0,
           barWidthDeltas: {},
@@ -105,6 +107,8 @@
           mergedSong.paperSize = 'A4';
         }
         mergedSong.gridConfig = {
+          barsPerRow: null,
+          rowBarsMap: {},
           globalWidthDelta: 0,
           globalHeightDelta: 0,
           barWidthDeltas: {},
@@ -411,20 +415,54 @@
     remapBarsBetweenLayouts(oldLayout, newLayout) {
       for (const page of this.state.pages) {
         for (const el of page.elements || []) {
-          if (el.y < BandChart.GRID.top - 34) continue;
+          if (el.y < BandChart.GRID.top - 36) continue;
           const idx = BandChart.findNearestBarIndexForCoords(oldLayout, el.x, el.y);
           const ob = oldLayout.bars[idx];
           const nb = newLayout.bars[idx] || newLayout.bars[newLayout.bars.length - 1];
           if (!ob || !nb) continue;
-          const rx = ob.width > 0 ? (el.x - ob.left) / ob.width : 0;
+
           const dy = el.y - ob.top;
-          el.x = Math.round((nb.left + rx * nb.width) * 10) / 10;
-          el.y = Math.round((nb.top + dy) * 10) / 10;
+          if (el.type === 'chord') {
+            if (dy <= 24 && ob.width > 0) {
+              const slot8 = Math.max(0, Math.min(7, Math.floor(((el.x - ob.left + 1) / ob.width) * 8)));
+              el.x = Math.round((nb.left + 2 + slot8 * (nb.width / 8)) * 10) / 10;
+              el.y = Math.round((nb.top + 12) * 10) / 10;
+            } else {
+              const rx = ob.width > 0 ? (el.x - ob.left) / ob.width : 0;
+              el.x = Math.round((nb.left + rx * nb.width) * 10) / 10;
+              el.y = Math.round((nb.top + dy) * 10) / 10;
+            }
+          } else if (el.type === 'section' || el.type === 'volta' || el.type === 'skip-bar') {
+            const dx = Math.max(0, Math.min(Math.max(4, nb.width - 28), el.x - ob.left));
+            el.x = Math.round((nb.left + dx) * 10) / 10;
+            el.y = Math.round((nb.top + dy) * 10) / 10;
+          } else if (el.type === 'instrument' || el.type === 'expression') {
+            const dx = Math.max(2, Math.min(Math.max(6, nb.width - 24), el.x - ob.left));
+            el.x = Math.round((nb.left + dx) * 10) / 10;
+            el.y = Math.round((nb.top + dy) * 10) / 10;
+          } else if (el.type === 'repeat') {
+            if (Math.abs(el.x - ob.left) <= 10) el.x = nb.left;
+            else if (Math.abs(el.x - ob.right) <= 10) el.x = nb.right;
+            else {
+              const rx = ob.width > 0 ? (el.x - ob.left) / ob.width : 0;
+              el.x = Math.round((nb.left + rx * nb.width) * 10) / 10;
+            }
+            el.y = Math.round((nb.top + dy) * 10) / 10;
+          } else {
+            const rx = ob.width > 0 ? (el.x - ob.left) / ob.width : 0;
+            el.x = Math.round((nb.left + rx * nb.width) * 10) / 10;
+            if (dy >= 0 && ob.height > 0 && el.type !== 'modulation') {
+              const ry = dy / ob.height;
+              el.y = Math.round((nb.top + Math.min(nb.height - 6, Math.max(6, ry * nb.height))) * 10) / 10;
+            } else {
+              el.y = Math.round((nb.top + dy) * 10) / 10;
+            }
+          }
         }
         for (const stk of page.strokes || []) {
           if (!Array.isArray(stk.points) || stk.points.length === 0) continue;
           const anchorPt = stk.points[0];
-          if (anchorPt.y < BandChart.GRID.top - 34) continue;
+          if (anchorPt.y < BandChart.GRID.top - 36) continue;
           const idx = BandChart.findNearestBarIndexForCoords(oldLayout, anchorPt.x, anchorPt.y);
           const ob = oldLayout.bars[idx];
           const nb = newLayout.bars[idx] || newLayout.bars[newLayout.bars.length - 1];
@@ -484,6 +522,8 @@
       const oldLayout = BandChart.computePageLayout(this.state.song);
       this.pushHistory();
       const prevCfg = this.state.song.gridConfig || {
+        barsPerRow: null,
+        rowBarsMap: {},
         globalWidthDelta: 0,
         globalHeightDelta: 0,
         barWidthDeltas: {},
@@ -520,6 +560,8 @@
         mergedSong.lineup = defaults.song.lineup;
       }
       mergedSong.gridConfig = {
+        barsPerRow: null,
+        rowBarsMap: {},
         globalWidthDelta: 0,
         globalHeightDelta: 0,
         barWidthDeltas: {},

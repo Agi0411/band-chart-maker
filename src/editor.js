@@ -169,16 +169,16 @@
         gridLines += stripHtml;
       }
 
-      const unitW = layout.unitW || BandChart.GRID_UNIT_W;
       for (let b = 0; b < rowObj.bars.length; b++) {
         const barObj = rowObj.bars[b];
         if (showInnerGrid) {
-          for (let sr = 1; sr <= barObj.hUnits; sr++) {
+          for (let sr = 1; sr < barObj.hUnits; sr++) {
             const ly = barObj.top + sr * BandChart.GRID_UNIT_H;
             gridLines += `<line x1="${barObj.left}" y1="${ly}" x2="${barObj.right}" y2="${ly}" stroke="#e5e7eb" stroke-width="0.9"/>`;
           }
-          for (let sc = 1; sc < barObj.wUnits; sc++) {
-            const lx = barObj.left + sc * unitW;
+          const beatW = barObj.width / 4;
+          for (let sc = 1; sc < 4; sc++) {
+            const lx = barObj.left + sc * beatW;
             gridLines += `<line x1="${lx}" y1="${barObj.top}" x2="${lx}" y2="${barObj.bottom}" stroke="#e5e7eb" stroke-width="0.9"/>`;
           }
         }

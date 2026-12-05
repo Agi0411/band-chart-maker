@@ -1480,13 +1480,47 @@
     }
 
     function adjustGridUnits(scope, axis, delta, explicitBarRange = null) {
+      const curLayout = BandChart.computePageLayout(store.state.song);
+      const spec = BandChart.getPaperSpec(store.state.song.paperSize || 'A4');
+      const specDefaultBars = spec.barsPerRow || 6;
+
       store.updateGridConfigWithReflow((cfg) => {
-        if (scope === 'global') {
-          if (axis === 'w') {
-            cfg.globalWidthDelta = Math.max(-2, Math.min(12, (cfg.globalWidthDelta || 0) + delta));
-          } else {
-            cfg.globalHeightDelta = Math.max(-2, Math.min(12, (cfg.globalHeightDelta || 0) + delta));
+        if (axis === 'w') {
+          if (scope === 'global') {
+            const curBars = Math.max(1, Math.min(8, Number(cfg.barsPerRow) || specDefaultBars));
+            const nextBars = Math.max(1, Math.min(8, curBars + delta));
+            cfg.barsPerRow = nextBars === specDefaultBars ? null : nextBars;
+            cfg.rowBarsMap = {};
+            return cfg;
           }
+          const range =
+            explicitBarRange ||
+            editor.selectedBarRange ||
+            (editor.activeBarIndex !== null && editor.activeBarIndex !== undefined
+              ? { start: editor.activeBarIndex, end: editor.activeBarIndex }
+              : { start: editor.startBarIndex || 0, end: editor.startBarIndex || 0 });
+          const rowIndices = new Set();
+          for (let i = range.start; i <= range.end; i++) {
+            const b = curLayout.bars[i];
+            if (b) rowIndices.add(b.row);
+          }
+          cfg.rowBarsMap = cfg.rowBarsMap || {};
+          const globalBase = Math.max(1, Math.min(8, Number(cfg.barsPerRow) || specDefaultBars));
+          rowIndices.forEach((rIdx) => {
+            const curCount = curLayout.rows[rIdx]?.barsCount || globalBase;
+            const nextCount = Math.max(1, Math.min(8, curCount + delta));
+            if (nextCount === globalBase) {
+              delete cfg.rowBarsMap[rIdx];
+              delete cfg.rowBarsMap[String(rIdx)];
+            } else {
+              cfg.rowBarsMap[rIdx] = nextCount;
+            }
+          });
+          return cfg;
+        }
+
+        if (scope === 'global') {
+          cfg.globalHeightDelta = Math.max(-2, Math.min(12, (cfg.globalHeightDelta || 0) + delta));
           return cfg;
         }
         const range =
@@ -1495,8 +1529,8 @@
           (editor.activeBarIndex !== null && editor.activeBarIndex !== undefined
             ? { start: editor.activeBarIndex, end: editor.activeBarIndex }
             : { start: editor.startBarIndex || 0, end: editor.startBarIndex || 0 });
-        const map = axis === 'w' ? (cfg.barWidthDeltas = cfg.barWidthDeltas || {}) : (cfg.barHeightDeltas = cfg.barHeightDeltas || {});
-        const base = BandChart.GRID[axis === 'w' ? 'subCols' : 'subRows'] + (axis === 'w' ? (cfg.globalWidthDelta || 0) : (cfg.globalHeightDelta || 0));
+        const map = (cfg.barHeightDeltas = cfg.barHeightDeltas || {});
+        const base = BandChart.GRID.subRows + (cfg.globalHeightDelta || 0);
         for (let i = range.start; i <= range.end; i++) {
           const cur = Number(map[i] ?? map[String(i)]) || 0;
           const nextUnits = Math.max(2, Math.min(16, base + cur + delta));
@@ -1592,7 +1626,8 @@
       const barIdx = activeBarHubIdx;
       const geo = getBarGeometry(barIdx);
       barHubTitle.textContent = `🎛️ 第 ${barIdx + 1} 小節 — 和弦與樂器編排`;
-      hubWVal.textContent = `${geo.wUnits}格`;
+      const rowBarCount = geo.barObj?.rowBarsCount || geo.layout?.barsPerRow || 6;
+      hubWVal.textContent = `${rowBarCount}小節/列`;
       hubHVal.textContent = `${geo.hUnits}格`;
       btnBarHubPaste.disabled = !barClipboard;
 
@@ -2382,7 +2417,7 @@
       updateUI();
     }
 
-    function renderRightPanel(selected, activeBar, range) {
+    function renderRightPanel(selected, activeBar, range, selectedList = []) {
       if (selected && selected.type === 'instrument') {
         const isDrum = BandChart.Audio.normalizeInstrumentKind(selected.text) === 'drum';
         const baseLabel = stripCueSuffix(selected.text) || (isDrum ? 'Dr' : 'Pi');
@@ -2630,6 +2665,57 @@
         return;
       }
 
+      if (!selected && Array.isArray(selectedList) && selectedList.length > 1) {
+        const chordCount = selectedList.filter((x) => x.type === 'chord').length;
+        rightPanelTitle.textContent = `🎛️ 批次選取（${selectedList.length} 項）`;
+        rightPanelBody.innerHTML = `
+          <div class="rp-card">
+            <div class="rp-card-title">
+              <span>已選取 ${selectedList.length} 個元件${chordCount > 0 ? `（含 ${chordCount} 個和弦）` : ''}</span>
+            </div>
+            <div class="rp-dim-row">
+              <span>字體 / 大小</span>
+              <div class="btn-group">
+                <button id="rp-batch-scale-down" type="button" class="btn btn-xs">A−</button>
+                <button id="rp-batch-scale-up" type="button" class="btn btn-xs">A+</button>
+              </div>
+            </div>
+            ${
+              chordCount > 0
+                ? `<div class="rp-dim-row">
+                    <span>和弦升降</span>
+                    <div class="btn-group">
+                      <button type="button" class="btn btn-xs rp-batch-acc-btn" data-acc="flat">♭</button>
+                      <button type="button" class="btn btn-xs rp-batch-acc-btn" data-acc="natural">♮</button>
+                      <button type="button" class="btn btn-xs rp-batch-acc-btn" data-acc="sharp">♯</button>
+                    </div>
+                  </div>`
+                : ''
+            }
+            <div class="btn-group" style="justify-content:space-between;">
+              <button id="rp-batch-dup-btn" type="button" class="btn btn-xs">📑 複製</button>
+              <button id="rp-batch-del-btn" type="button" class="btn btn-xs btn-danger">🗑️ 刪除所選</button>
+            </div>
+          </div>
+        `;
+        document.getElementById('rp-batch-scale-down').addEventListener('click', () => adjustSelectedScale(-1));
+        document.getElementById('rp-batch-scale-up').addEventListener('click', () => adjustSelectedScale(1));
+        rightPanelBody.querySelectorAll('.rp-batch-acc-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const updates = selectedList
+              .filter((x) => x.type === 'chord')
+              .map((c) => ({
+                id: c.id,
+                patch: { text: BandChart.ChordInput.applyAccidentalToChord(c.text, btn.dataset.acc) },
+              }));
+            if (updates.length > 0) store.updateElementsBatch(updates);
+          });
+        });
+        document.getElementById('rp-batch-dup-btn').addEventListener('click', () => editor.duplicateSelected());
+        document.getElementById('rp-batch-del-btn').addEventListener('click', () => editor.deleteSelected());
+        return;
+      }
+
       if (selected) {
         rightPanelTitle.textContent = '🎛️ 元件屬性';
         const layout = BandChart.computePageLayout(store.state.song);
@@ -2660,15 +2746,18 @@
       }
 
       if (activeBar !== null && activeBar !== undefined) {
+        const spec = BandChart.getPaperSpec(store.state.song.paperSize || 'A4');
+        const specDefaultBars = spec.barsPerRow || 6;
+        const globalBarsPerRow = Math.max(1, Math.min(8, Number(store.state.song.gridConfig?.barsPerRow) || specDefaultBars));
         const layout = BandChart.computePageLayout(store.state.song);
         const barObj = layout.bars[activeBar];
         const scopeVal = selGridScope.value === 'global' ? 'global' : 'bar';
-        const wUnits =
+        const barsPerRowVal =
           scopeVal === 'global'
-            ? 4 + (store.state.song.gridConfig?.globalWidthDelta || 0)
+            ? globalBarsPerRow
             : barObj
-            ? barObj.wUnits
-            : 4;
+            ? barObj.rowBarsCount || globalBarsPerRow
+            : globalBarsPerRow;
         const hUnits =
           scopeVal === 'global'
             ? 4 + (store.state.song.gridConfig?.globalHeightDelta || 0)
@@ -2692,29 +2781,29 @@
         rightPanelBody.innerHTML = `
           <div class="rp-card">
             <div class="rp-card-title">
-              <span>📐 小節寬高（格數）</span>
+              <span>📐 每列小節數與小節高度</span>
               <div class="segmented-mini">
-                <button type="button" class="seg-btn rp-scope-btn ${scopeVal === 'bar' ? 'is-active' : ''}" data-scope="bar">此小節</button>
+                <button type="button" class="seg-btn rp-scope-btn ${scopeVal === 'bar' ? 'is-active' : ''}" data-scope="bar">此列</button>
                 <button type="button" class="seg-btn rp-scope-btn ${scopeVal === 'global' ? 'is-active' : ''}" data-scope="global">全曲</button>
               </div>
             </div>
             <div class="rp-dim-row">
-              <span>寬度</span>
+              <span>每列小節</span>
               <div class="btn-group">
-                <button id="rp-w-dec" type="button" class="btn btn-xs">−</button>
-                <strong style="min-width:34px;text-align:center;">${wUnits}格</strong>
-                <button id="rp-w-inc" type="button" class="btn btn-xs">+</button>
+                <button id="rp-w-dec" type="button" class="btn btn-xs" ${barsPerRowVal <= 1 ? 'disabled' : ''}>−</button>
+                <strong style="min-width:44px;text-align:center;">${barsPerRowVal}小節</strong>
+                <button id="rp-w-inc" type="button" class="btn btn-xs" ${barsPerRowVal >= 8 ? 'disabled' : ''}>+</button>
               </div>
             </div>
             <div class="rp-dim-row">
-              <span>高度</span>
+              <span>小節高度</span>
               <div class="btn-group">
                 <button id="rp-h-dec" type="button" class="btn btn-xs">−</button>
-                <strong style="min-width:34px;text-align:center;">${hUnits}格</strong>
+                <strong style="min-width:44px;text-align:center;">${hUnits}格</strong>
                 <button id="rp-h-inc" type="button" class="btn btn-xs">+</button>
               </div>
             </div>
-            <button id="rp-grid-reset" type="button" class="btn btn-xs" style="width:100%;">↩ 重設為樣板預設 (4×4)</button>
+            <button id="rp-grid-reset" type="button" class="btn btn-xs" style="width:100%;">↩ 重設為紙張預設 (${specDefaultBars}小節 / 4格)</button>
             <div class="btn-group" style="justify-content:space-between;margin-top:4px;">
               <button id="rp-ms-noteinput-btn" type="button" class="btn btn-xs btn-primary">🎼 記譜輸入 (N)</button>
               <button id="rp-ms-insert-btn" type="button" class="btn btn-xs" title="插入空白小節">➕ 插入</button>
@@ -3422,21 +3511,23 @@
         btnArmPasteBars.disabled = !barClipboard;
         btnArmPasteBars.classList.toggle('is-active', Boolean(editor.barPasteArmed));
 
+        const spec = BandChart.getPaperSpec(state.song.paperSize || 'A4');
+        const specDefaultBars = spec.barsPerRow || 6;
+        const globalBars = Math.max(1, Math.min(8, Number(state.song.gridConfig?.barsPerRow) || specDefaultBars));
         const layout = BandChart.computePageLayout(state.song);
         if (selGridScope.value === 'global') {
-          const gW = 4 + (state.song.gridConfig?.globalWidthDelta || 0);
           const gH = 4 + (state.song.gridConfig?.globalHeightDelta || 0);
-          gridWVal.textContent = `${gW}格`;
+          gridWVal.textContent = `${globalBars}小節`;
           gridHVal.textContent = `${gH}格`;
         } else {
           const sampleIdx = range ? range.start : editor.startBarIndex || 0;
           const bObj = layout.bars[sampleIdx];
-          gridWVal.textContent = `${bObj ? bObj.wUnits : 4}格`;
+          gridWVal.textContent = `${bObj ? bObj.rowBarsCount || globalBars : globalBars}小節`;
           gridHVal.textContent = `${bObj ? bObj.hUnits : 4}格`;
         }
       }
 
-      renderRightPanel(selected, hasBarFocus ? activeBar : null, displayBarRange);
+      renderRightPanel(selected, hasBarFocus ? activeBar : null, displayBarRange, selectedList);
       renderBottomDock(selected, hasBarFocus ? activeBar : null);
 
       if (isHW) {
@@ -3480,7 +3571,8 @@
           inspVoltaSpan.value = String(selected.spanBars || 1);
         }
 
-        const hasScale = Boolean(selected && ['chord', 'rest', 'accidental', 'dot', 'sixteenth', 'jianpu', 'timesig', 'tempo-feel'].includes(selected.type));
+        const scalableTypes = new Set(['chord', 'rest', 'accidental', 'dot', 'sixteenth', 'jianpu', 'timesig', 'tempo-feel']);
+        const hasScale = selectedList.length > 0 && selectedList.some((item) => scalableTypes.has(item.type));
         inspScaleWrap.classList.toggle('hidden', !hasScale);
 
         const isSixteenthWithNotes = Boolean(selected && selected.type === 'sixteenth' && selected.patternId !== '0');
@@ -4266,13 +4358,16 @@
     btnGridHDec.addEventListener('click', () => adjustGridUnits(selGridScope.value, 'h', -1));
     btnGridHInc.addEventListener('click', () => adjustGridUnits(selGridScope.value, 'h', 1));
     btnGridReset.addEventListener('click', () => {
+      const spec = BandChart.getPaperSpec(store.state.song.paperSize || 'A4');
       store.updateGridConfigWithReflow(() => ({
+        barsPerRow: null,
+        rowBarsMap: {},
         globalWidthDelta: 0,
         globalHeightDelta: 0,
         barWidthDeltas: {},
         barHeightDeltas: {},
       }));
-      showToast('已恢復小節格線為樣板預設大小 (4×4 格)');
+      showToast(`已恢復預設排版（每列 ${spec.barsPerRow || 6} 小節，高度 4 格）`);
     });
     btnClearBarSel.addEventListener('click', () => {
       editor.barPasteArmed = false;
@@ -4889,14 +4984,20 @@
     });
 
     function adjustSelectedScale(delta) {
-      const sel = editor.getSelectedElement();
-      if (!sel) return;
-      if (sel.type === 'chord') {
-        const nextFs = Math.max(11, Math.min(34, (sel.fontSize || 17) + delta * 2));
-        store.updateElement(sel.id, { fontSize: nextFs });
-      } else {
-        const nextScale = Math.max(0.6, Math.min(2, Math.round(((sel.scale || 1) + delta * 0.15) * 100) / 100));
-        store.updateElement(sel.id, { scale: nextScale });
+      const items = editor.getSelectedElements();
+      if (items.length === 0) return;
+      const updates = [];
+      for (const sel of items) {
+        if (sel.type === 'chord') {
+          const nextFs = Math.max(11, Math.min(34, (sel.fontSize || 17) + delta * 2));
+          updates.push({ id: sel.id, patch: { fontSize: nextFs } });
+        } else if (['rest', 'accidental', 'dot', 'sixteenth', 'jianpu', 'timesig', 'tempo-feel'].includes(sel.type)) {
+          const nextScale = Math.max(0.6, Math.min(2, Math.round(((sel.scale || 1) + delta * 0.15) * 100) / 100));
+          updates.push({ id: sel.id, patch: { scale: nextScale } });
+        }
+      }
+      if (updates.length > 0) {
+        store.updateElementsBatch(updates);
       }
     }
 

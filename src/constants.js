@@ -248,17 +248,15 @@
     const cfg = (song && song.gridConfig) || {};
     const gW = Number(cfg.globalWidthDelta) || 0;
     const gH = Number(cfg.globalHeightDelta) || 0;
-    const barWMap = cfg.barWidthDeltas || {};
     const barHMap = cfg.barHeightDeltas || {};
+    const rowBarsMap = cfg.rowBarsMap || {};
 
     const pageWidth = spec.width;
-    const pageHeight = spec.height; // Fixed to chosen paper size; adjusting bar sizes never alters paper size
+    const pageHeight = spec.height; // Fixed to chosen paper size; adjusting bar counts/heights never alters paper size
     const marginX = G.left;
     const usableW = pageWidth - marginX * 2;
-    const barsPerRow = spec.barsPerRow || G.barsPerRow;
-    const maxRowUnits = barsPerRow * G.subCols;
-    const unitW = usableW / maxRowUnits;
-    const totalBars = (spec.rows || G.rows) * barsPerRow;
+    const defaultBarsPerRow = Math.max(1, Math.min(8, Number(cfg.barsPerRow) || spec.barsPerRow || G.barsPerRow));
+    const maxRows = spec.rows || G.rows;
 
     const bars = [];
     const rows = [];
@@ -267,73 +265,71 @@
     let r = 0;
     const maxBottomY = pageHeight - 28;
 
-    while (barIdx < totalBars) {
+    while (r < maxRows + 4) {
+      const targetCount = Math.max(
+        1,
+        Math.min(8, Number(rowBarsMap[r] ?? rowBarsMap[String(r)] ?? defaultBarsPerRow))
+      );
+      const barW = Math.round((usableW / targetCount) * 100) / 100;
       let curLeft = marginX;
-      let curUnits = 0;
       let maxRowH = 0;
       const rowBars = [];
-      let peekIdx = barIdx;
 
-      while (peekIdx < totalBars) {
-        const wDelta = Number(barWMap[peekIdx] ?? barWMap[String(peekIdx)]) || 0;
-        const hDelta = Number(barHMap[peekIdx] ?? barHMap[String(peekIdx)]) || 0;
-        const wUnits = Math.max(2, Math.min(maxRowUnits, G.subCols + gW + wDelta));
+      for (let c = 0; c < targetCount; c++) {
+        const idx = barIdx + c;
+        const hDelta = Number(barHMap[idx] ?? barHMap[String(idx)]) || 0;
         const hUnits = Math.max(2, Math.min(16, G.subRows + gH + hDelta));
-
-        if (rowBars.length > 0 && curUnits + wUnits > maxRowUnits) {
-          break;
-        }
-
-        const width = Math.round(wUnits * unitW * 100) / 100;
         const height = Math.round(hUnits * BandChart.GRID_UNIT_H * 100) / 100;
 
         rowBars.push({
-          index: peekIdx,
+          index: idx,
           row: r,
-          bar: rowBars.length,
-          wUnits,
+          bar: c,
+          wUnits: G.subCols, // Always 4 quarter-note beats for clean chord & rhythm alignment
           hUnits,
+          rowBarsCount: targetCount,
           left: Math.round(curLeft * 100) / 100,
-          right: Math.round((curLeft + width) * 100) / 100,
+          right: Math.round((curLeft + barW) * 100) / 100,
           top: Math.round(curTop * 100) / 100,
           bottom: Math.round((curTop + height) * 100) / 100,
-          width,
+          width: barW,
           height,
         });
-        curLeft += width;
-        curUnits += wUnits;
+        curLeft += barW;
         if (height > maxRowH) maxRowH = height;
-        peekIdx++;
       }
 
       if (rows.length > 0 && curTop + maxRowH > maxBottomY) {
         break;
       }
 
-      barIdx = peekIdx;
+      barIdx += targetCount;
       rowBars.forEach((b) => bars.push(b));
-      const rowRight = curLeft;
       rows.push({
         row: r,
         top: Math.round(curTop * 100) / 100,
         bottom: Math.round((curTop + maxRowH) * 100) / 100,
         height: maxRowH,
+        barsCount: targetCount,
         left: marginX,
-        right: Math.round(rowRight * 100) / 100,
-        width: Math.round((rowRight - marginX) * 100) / 100,
+        right: Math.round(curLeft * 100) / 100,
+        width: Math.round((curLeft - marginX) * 100) / 100,
         bars: rowBars,
       });
 
       curTop += maxRowH + G.rowGap;
       r++;
+      if (r >= maxRows && !cfg.barsPerRow && Object.keys(rowBarsMap).length === 0) {
+        break;
+      }
     }
 
     return {
       paperSize: spec.id,
       pdfW: spec.pdfW,
       pdfH: spec.pdfH,
-      barsPerRow,
-      unitW,
+      barsPerRow: defaultBarsPerRow,
+      unitW: usableW / (defaultBarsPerRow * G.subCols),
       pageWidth,
       pageHeight,
       bars,
@@ -343,12 +339,25 @@
 
   BandChart.findBarIndexForCoords = function findBarIndexForCoords(layout, x, y, allowAbovePx = 0) {
     if (!layout || !layout.rows) return null;
+    // First prefer strict inside-bar hit before checking header gap above a row
     for (let r = 0; r < layout.rows.length; r++) {
       const rowObj = layout.rows[r];
-      if (y < rowObj.top - allowAbovePx || y > rowObj.bottom + 4) continue;
+      if (y < rowObj.top || y > rowObj.bottom + 2) continue;
       for (const barObj of rowObj.bars) {
-        if (x >= barObj.left - 3 && x <= barObj.right + 3 && y >= barObj.top - allowAbovePx && y <= barObj.bottom + 4) {
+        if (x >= barObj.left - 3 && x <= barObj.right + 3) {
           return barObj.index;
+        }
+      }
+    }
+    if (allowAbovePx > 0) {
+      for (let r = 0; r < layout.rows.length; r++) {
+        const rowObj = layout.rows[r];
+        if (y >= rowObj.top - allowAbovePx && y < rowObj.top) {
+          for (const barObj of rowObj.bars) {
+            if (x >= barObj.left - 3 && x <= barObj.right + 3) {
+              return barObj.index;
+            }
+          }
         }
       }
     }
@@ -357,14 +366,37 @@
 
   BandChart.findNearestBarIndexForCoords = function findNearestBarIndexForCoords(layout, x, y) {
     if (!layout || !layout.rows || layout.rows.length === 0) return 0;
-    let bestRow = layout.rows[0];
-    let bestRowDist = Infinity;
+    let bestRow = null;
+    // 1. Inside bar body [top .. bottom]
     for (const rowObj of layout.rows) {
-      const cy = rowObj.top + rowObj.height / 2;
-      const dist = y >= rowObj.top - 28 && y <= rowObj.bottom + 8 ? 0 : Math.abs(y - cy);
-      if (dist < bestRowDist) {
-        bestRowDist = dist;
+      if (y >= rowObj.top && y <= rowObj.bottom) {
         bestRow = rowObj;
+        break;
+      }
+    }
+    // 2. Above a bar's top line (section tag, volta, modulation, etc. in gap above rowObj.top)
+    if (!bestRow) {
+      let minTopDist = Infinity;
+      for (const rowObj of layout.rows) {
+        if (y < rowObj.top && rowObj.top - y <= 36) {
+          const d = rowObj.top - y;
+          if (d < minTopDist) {
+            minTopDist = d;
+            bestRow = rowObj;
+          }
+        }
+      }
+    }
+    // 3. Nearest row fallback
+    if (!bestRow) {
+      bestRow = layout.rows[0];
+      let bestRowDist = Infinity;
+      for (const rowObj of layout.rows) {
+        const d = y < rowObj.top ? rowObj.top - y : y > rowObj.bottom ? y - rowObj.bottom : 0;
+        if (d < bestRowDist) {
+          bestRowDist = d;
+          bestRow = rowObj;
+        }
       }
     }
     let bestBar = bestRow.bars[0];
