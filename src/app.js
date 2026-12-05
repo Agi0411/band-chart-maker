@@ -2489,6 +2489,18 @@
                 <button type="button" class="btn btn-xs rp-chord-acc-btn" data-acc="sharp" title="升記號">♯ 升</button>
               </div>
             </div>
+            ${
+              String(selected.text || '').includes('/')
+                ? `<div class="rp-dim-row">
+                    <span>低音升降</span>
+                    <div class="btn-group">
+                      <button type="button" class="btn btn-xs rp-bass-acc-btn" data-acc="flat" title="斜線低音降半音">♭</button>
+                      <button type="button" class="btn btn-xs rp-bass-acc-btn" data-acc="natural" title="斜線低音還原">♮</button>
+                      <button type="button" class="btn btn-xs rp-bass-acc-btn" data-acc="sharp" title="斜線低音升半音">♯</button>
+                    </div>
+                  </div>`
+                : ''
+            }
             <div class="btn-group" style="justify-content:space-between;">
               <button id="rp-chord-rhythm-btn" type="button" class="btn btn-xs btn-primary">🎹 拍點節奏</button>
               <button id="rp-rename-chord-btn" type="button" class="btn btn-xs">✏️ 改寫</button>
@@ -2506,6 +2518,13 @@
             const next = BandChart.ChordInput.applyAccidentalToChord(selected.text, btn.dataset.acc);
             store.updateElement(selected.id, { text: next });
             showToast(`和弦升降：${selected.text} → ${next}`);
+          });
+        });
+        rightPanelBody.querySelectorAll('.rp-bass-acc-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const next = BandChart.ChordInput.applyAccidentalToSlashBass(selected.text, btn.dataset.acc);
+            store.updateElement(selected.id, { text: next });
+            showToast(`低音升降：${selected.text} → ${next}`);
           });
         });
         document.getElementById('rp-chord-rhythm-btn').addEventListener('click', () => {

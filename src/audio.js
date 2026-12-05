@@ -65,14 +65,16 @@
   }
 
   function parseDegreeOrLetterRoot(token, keyRootSemitone) {
-    const mNum = token.match(/^([#b]?)([1-7])$/);
+    const mNum = token.match(/^([#b]?)([1-7])([#b]?)$/);
     if (mNum) {
-      const acc = mNum[1] === '#' ? 1 : mNum[1] === 'b' ? -1 : 0;
+      const sym = mNum[1] || mNum[3] || '';
+      const acc = sym === '#' ? 1 : sym === 'b' ? -1 : 0;
       return keyRootSemitone + MAJOR_INTERVALS[Number(mNum[2]) - 1] + acc;
     }
-    const mRom = token.match(/^([#b]?)(VII|III|VI|IV|II|V|I)$/);
+    const mRom = token.match(/^([#b]?)(VII|III|VI|IV|II|V|I)([#b]?)$/);
     if (mRom) {
-      const acc = mRom[1] === '#' ? 1 : mRom[1] === 'b' ? -1 : 0;
+      const sym = mRom[1] || mRom[3] || '';
+      const acc = sym === '#' ? 1 : sym === 'b' ? -1 : 0;
       return keyRootSemitone + MAJOR_INTERVALS[ROMAN_MAP[mRom[2]] - 1] + acc;
     }
     const mLet = token.match(/^([A-G])([#b]?)$/);
@@ -97,19 +99,19 @@
     let rootSemi = null;
     let rest = '';
 
-    const numMatch = s.match(/^([#b]?)([1-7])(.*)$/);
+    const numMatch = s.match(/^([#b]?)([1-7])([#b]?)(.*)$/);
     if (numMatch) {
-      const acc = numMatch[1];
+      const acc = numMatch[1] || numMatch[3] || '';
       const deg = Number(numMatch[2]) - 1;
       rootSemi = keyRootSemitone + MAJOR_INTERVALS[deg] + (acc === '#' ? 1 : acc === 'b' ? -1 : 0);
-      rest = numMatch[3] || '';
+      rest = numMatch[4] || '';
     } else {
-      const romMatch = s.match(/^([#b]?)(VII|III|VI|IV|II|V|I)(.*)$/);
+      const romMatch = s.match(/^([#b]?)(VII|III|VI|IV|II|V|I)([#b]?)(.*)$/);
       if (romMatch) {
-        const acc = romMatch[1];
+        const acc = romMatch[1] || romMatch[3] || '';
         const deg = ROMAN_MAP[romMatch[2]] - 1;
         rootSemi = keyRootSemitone + MAJOR_INTERVALS[deg] + (acc === '#' ? 1 : acc === 'b' ? -1 : 0);
-        rest = romMatch[3] || '';
+        rest = romMatch[4] || '';
       } else {
         const letMatch = s.match(/^([A-G])([#b]?)(.*)$/);
         if (!letMatch) return null;
@@ -124,6 +126,8 @@
     let intervals = [0, 4, 7];
     if (q.startsWith('m7b5') || q.startsWith('ø')) {
       intervals = [0, 3, 6, 10];
+    } else if (q.startsWith('maj9')) {
+      intervals = [0, 4, 7, 11, 14];
     } else if (q.startsWith('maj7') || q.startsWith('△')) {
       intervals = [0, 4, 7, 11];
     } else if (q.startsWith('dim7')) {
@@ -132,22 +136,28 @@
       intervals = [0, 3, 6];
     } else if (q.startsWith('aug') || q.startsWith('+')) {
       intervals = [0, 4, 8];
-    } else if (q.startsWith('sus4')) {
-      intervals = [0, 5, 7];
+    } else if (q.startsWith('7sus') || q.startsWith('sus7') || q.startsWith('9sus')) {
+      intervals = [0, 5, 7, 10];
     } else if (q.startsWith('sus2')) {
       intervals = [0, 2, 7];
-    } else if (q.startsWith('m7')) {
-      intervals = [0, 3, 7, 10];
+    } else if (q.startsWith('sus4') || q.startsWith('sus')) {
+      intervals = [0, 5, 7];
     } else if (q.startsWith('m9')) {
       intervals = [0, 3, 7, 10, 14];
+    } else if (q.startsWith('m7')) {
+      intervals = [0, 3, 7, 10];
     } else if (q === 'm' || (q.startsWith('m') && !q.startsWith('maj'))) {
       intervals = [0, 3, 7];
-    } else if (q.startsWith('7sus4')) {
-      intervals = [0, 5, 7, 10];
+    } else if (q.startsWith('7#5') || q.startsWith('7+')) {
+      intervals = [0, 4, 8, 10];
+    } else if (q.startsWith('7b5')) {
+      intervals = [0, 4, 6, 10];
     } else if (q.startsWith('7')) {
       intervals = [0, 4, 7, 10];
     } else if (q.startsWith('add9')) {
       intervals = [0, 4, 7, 14];
+    } else if (q.startsWith('add11')) {
+      intervals = [0, 4, 7, 17];
     } else if (q.startsWith('9')) {
       intervals = [0, 4, 7, 10, 14];
     } else if (q.startsWith('6')) {

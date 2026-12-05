@@ -199,7 +199,7 @@
   };
 
   BandChart.CHORD_BUILDER_ROOTS = ['1', '2', '3', '4', '5', '6', '7'];
-  BandChart.CHORD_BUILDER_QUALITIES = ['', 'm', '7', 'maj7', 'm7', 'sus4', 'sus2', 'dim', 'm7b5', 'add9', '6'];
+  BandChart.CHORD_BUILDER_QUALITIES = ['', 'm', '7', 'maj7', 'm7', 'sus4', 'sus7', '7sus4', 'sus2', 'dim', 'm7b5', 'add9', '6'];
 
   BandChart.REPEAT_SIGNS = [
     { id: 'repeat-start', label: '左反覆 ||:', short: '||:' },
@@ -557,9 +557,13 @@
     return timeline;
   };
 
-  // Strict Chord Validation & Smart Chord Suggestions (Degree / Roman / Letter)
-  const CHORD_VALID_RE =
-    /^(?:N\.?C\.?|%|(?:[#b♯♭]?(?:(?:[A-Ga-g])|(?:VII|III|VI|IV|II|V|I)(?![A-Za-z])|[1-7])(?:maj7|maj9|maj11|maj13|maj|min7|min9|min|mMaj7|mmaj7|m7b5|m7|m9|m11|m13|m6|m|7sus4|7sus2|9sus4|sus4|sus2|dim7|dim|aug7|aug|add9|add11|add2|add4|6\/9|6|7|9|11|13|5|△7|△|ø7|ø|\+)?(?:[b#](?:5|9|11|13))?(?:\((?:b5|#5|b9|#9|#11|b13|add9|9)\))?(?:\/[#b♯♭]?(?:[A-Ga-g]|VII|III|VI|IV|II|V|I|[1-7]))?))$/;
+  // Permissive Chord Validation (allows flexible jazz/pop voicings like 3sus7/7, 3/5#, C7#9b13) while blocking non-chord junk (+=, =, !, prose)
+  const CHORD_BODY_TOKEN_RE = '(?:maj|min|mmaj|dim|aug|sus|add|no|omit|dom|alt|lyd|m|\\d+|[#b♯♭△ø°+(),\\-])';
+  const CHORD_ROOT_RE = '(?:[#b♯♭]?(?:[A-Ga-g]|VII|III|VI|IV|II|V|I(?![A-Za-z])|[1-7])[#b♯♭]?)';
+  const CHORD_VALID_RE = new RegExp(
+    `^(?:N\\.?C\\.?|%|${CHORD_ROOT_RE}${CHORD_BODY_TOKEN_RE}*(?:\\/${CHORD_ROOT_RE})?)$`,
+    'i'
+  );
 
   const DEGREE_FAMILY = [
     { suffix: '', desc: '大三和弦' },
@@ -568,6 +572,7 @@
     { suffix: 'm7', desc: '小七和弦' },
     { suffix: 'm', desc: '小三和弦' },
     { suffix: 'sus4', desc: '掛留四 (sus4)' },
+    { suffix: 'sus7', desc: '七掛留 (sus7)' },
     { suffix: '7sus4', desc: '屬七掛四' },
     { suffix: 'add9', desc: '加九和弦' },
     { suffix: '6', desc: '大六和弦' },
@@ -580,19 +585,19 @@
   ];
 
   const DIATONIC_ORDER_ARABIC = ['1', '2m', '3m', '4', '5', '6m', '1maj7', '4maj7', '57', '6m7', '1/3', '4/5', '5/7'];
-  const SLASH_BASS_NUM = ['3', '5', '7', 'b7', '2', '4', '6', '1'];
-  const SLASH_BASS_ROMAN = ['III', 'V', 'VII', 'bVII', 'II', 'IV', 'VI', 'I'];
-  const SLASH_BASS_LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'F#', 'Bb', 'Eb'];
+  const SLASH_BASS_NUM = ['3', '5', '7', 'b7', '5#', '4#', '2', '4', '6', '1'];
+  const SLASH_BASS_ROMAN = ['III', 'V', 'VII', 'bVII', 'V#', 'IV#', 'II', 'IV', 'VI', 'I'];
+  const SLASH_BASS_LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'F#', 'G#', 'Bb', 'Eb'];
 
   function normalizeChordText(raw) {
     let s = String(raw || '').trim();
     if (!s) return '';
     s = s.replace(/♯/g, '#').replace(/♭/g, 'b').replace(/⁷/g, '7');
     // Normalize lowercase letter chords (cm7 -> Cm7, bm7 -> Bm7), but preserve degree flats (b3, b7, bIII)
-    if (!/^b(?:[1-7]|VII|III|VI|IV|II|V|I)/.test(s)) {
+    if (!/^b(?:[1-7]|VII|III|VI|IV|II|V|I)/i.test(s)) {
       s = s.replace(/^([#b]?)([a-g])/, (_m, acc, letCh) => `${acc}${letCh.toUpperCase()}`);
     }
-    s = s.replace(/\/([#b]?)([a-g])$/, (_m, acc, letCh) => `/${acc}${letCh.toUpperCase()}`);
+    s = s.replace(/\/([#b]?)([a-g])([#b]?)$/, (_m, acc1, letCh, acc2) => `/${acc1}${letCh.toUpperCase()}${acc2}`);
     return s;
   }
 
@@ -633,6 +638,11 @@
   function isValidChordText(raw) {
     const s = normalizeChordText(raw);
     if (!s) return true; // empty clears slot
+    if (/[+=?!@$%^&*{};:'"<>]/.test(s) && !/^\s*[A-G1-7IV]+.*\+(?:\d*|$)/.test(s)) {
+      // Allow + as aug marker (e.g. C+, 5+) unless combined with '=' or non-chord characters
+      if (/[=]/.test(s) || /\+=/.test(s)) return false;
+    }
+    if (/[=]/.test(s) || /\+=/.test(s)) return false;
     return CHORD_VALID_RE.test(s);
   }
 
@@ -653,17 +663,30 @@
       const isNum = /^[#b]?[1-7]/.test(head);
       const isRom = /^[#b]?(VII|III|VI|IV|II|V|I)/.test(head);
       const pool = isNum ? SLASH_BASS_NUM : isRom ? SLASH_BASS_ROMAN : SLASH_BASS_LETTERS;
-      return pool
+      const results = [];
+      if (tail && isValidChordText(q)) {
+        results.push({ chord: q, desc: '輸入轉位低音' });
+        if (!/[#b]$/.test(tail) && !/^[#b]/.test(tail)) {
+          results.push({ chord: `${head}/${tail}#`, desc: '升低音轉位' });
+          results.push({ chord: `${head}/${tail}b`, desc: '降低音轉位' });
+        }
+      }
+      pool
         .filter((b) => !tail || b.toLowerCase().startsWith(tail.toLowerCase()))
-        .map((b) => ({ chord: `${head}/${b}`, desc: '轉位低音' }));
+        .forEach((b) => {
+          const full = `${head}/${b}`;
+          if (!results.some((r) => r.chord === full)) {
+            results.push({ chord: full, desc: '轉位低音' });
+          }
+        });
+      return results;
     }
 
-    const numMatch = q.match(/^([#b]?[1-7])(.*)$/);
+    const numMatch = q.match(/^([#b]?[1-7][#b]?)(.*)$/);
     if (numMatch) {
       const root = numMatch[1];
       const typedSuffix = numMatch[2];
-      const degNum = Number(root.replace(/^[#b]/, ''));
-      // Put degree-natural defaults first (e.g., 2->2m/2m7, 5->5/57, 1->1/1maj7/17/1m7)
+      const degNum = Number(root.replace(/[#b]/g, ''));
       let ordered = [...DEGREE_FAMILY];
       if (degNum === 2 || degNum === 3 || degNum === 6) {
         ordered.sort((a, b) => {
@@ -677,21 +700,28 @@
         });
       }
       const baseList = ordered.map((item) => ({ chord: `${root}${item.suffix}`, desc: item.desc }));
-      // Add common slash inversions for this degree
       baseList.push(
         { chord: `${root}/${degNum === 1 ? '3' : degNum === 4 ? '5' : degNum === 5 ? '7' : String(((degNum + 1) % 7) + 1)}`, desc: '三音轉位' },
         { chord: `${root}/${String(((degNum + 3) % 7) + 1)}`, desc: '五音轉位' }
       );
       if (!typedSuffix) return baseList;
-      return baseList.filter((item) => item.chord.slice(root.length).toLowerCase().startsWith(typedSuffix.toLowerCase()));
+      const filtered = baseList.filter((item) => item.chord.slice(root.length).toLowerCase().startsWith(typedSuffix.toLowerCase()));
+      if (isValidChordText(q) && !filtered.some((item) => item.chord === q)) {
+        filtered.unshift({ chord: q, desc: '自訂輸入和弦' });
+      }
+      return filtered;
     }
 
-    const romMatch = q.match(/^([#b]?(?:VII|III|VI|IV|II|V|I))(.*)$/);
+    const romMatch = q.match(/^([#b]?(?:VII|III|VI|IV|II|V|I)[#b]?)(.*)$/);
     if (romMatch) {
       const root = romMatch[1];
       const typedSuffix = romMatch[2];
       const list = DEGREE_FAMILY.map((item) => ({ chord: `${root}${item.suffix}`, desc: item.desc }));
-      return list.filter((item) => !typedSuffix || item.chord.slice(root.length).toLowerCase().startsWith(typedSuffix.toLowerCase()));
+      const filtered = list.filter((item) => !typedSuffix || item.chord.slice(root.length).toLowerCase().startsWith(typedSuffix.toLowerCase()));
+      if (typedSuffix && isValidChordText(q) && !filtered.some((item) => item.chord === q)) {
+        filtered.unshift({ chord: q, desc: '自訂輸入和弦' });
+      }
+      return filtered;
     }
 
     const letMatch = q.match(/^([A-G][#b]?)(.*)$/);
@@ -699,7 +729,11 @@
       const root = letMatch[1];
       const typedSuffix = letMatch[2];
       const list = DEGREE_FAMILY.map((item) => ({ chord: `${root}${item.suffix}`, desc: item.desc }));
-      return list.filter((item) => !typedSuffix || item.chord.slice(root.length).toLowerCase().startsWith(typedSuffix.toLowerCase()));
+      const filtered = list.filter((item) => !typedSuffix || item.chord.slice(root.length).toLowerCase().startsWith(typedSuffix.toLowerCase()));
+      if (typedSuffix && isValidChordText(q) && !filtered.some((item) => item.chord === q)) {
+        filtered.unshift({ chord: q, desc: '自訂輸入和弦' });
+      }
+      return filtered;
     }
 
     return [];
@@ -716,14 +750,16 @@
       return curAcc;
     };
 
-    const degMatch = s.match(/^([#b]?)([1-7])(.*)$/);
+    const degMatch = s.match(/^([#b]?)([1-7])([#b]?)(.*)$/);
     if (degMatch) {
-      return `${nextAcc(degMatch[1])}${degMatch[2]}${degMatch[3]}`;
+      const curAcc = degMatch[1] || degMatch[3] || '';
+      return `${nextAcc(curAcc)}${degMatch[2]}${degMatch[4]}`;
     }
 
-    const romMatch = s.match(/^([#b]?)(VII|III|VI|IV|II|V|I)(.*)$/);
+    const romMatch = s.match(/^([#b]?)(VII|III|VI|IV|II|V|I)([#b]?)(.*)$/);
     if (romMatch) {
-      return `${nextAcc(romMatch[1])}${romMatch[2]}${romMatch[3]}`;
+      const curAcc = romMatch[1] || romMatch[3] || '';
+      return `${nextAcc(curAcc)}${romMatch[2]}${romMatch[4]}`;
     }
 
     const letMatch = s.match(/^([A-G])([#b]?)(.*)$/);
@@ -734,6 +770,25 @@
     return s;
   }
 
+  function applyAccidentalToSlashBass(raw, accAction = 'sharp') {
+    const s = normalizeChordText(raw);
+    const slashIdx = s.indexOf('/');
+    if (slashIdx <= 0) return s;
+    const head = s.slice(0, slashIdx);
+    const bass = s.slice(slashIdx + 1).trim();
+    const nextAcc = (curAcc) => {
+      if (accAction === 'natural') return '';
+      if (accAction === 'sharp') return curAcc === 'b' ? '' : '#';
+      if (accAction === 'flat') return curAcc === '#' ? '' : 'b';
+      return curAcc;
+    };
+    const m = bass.match(/^([#b]?)([1-7]|VII|III|VI|IV|II|V|I|[A-G])([#b]?)$/);
+    if (!m) return s;
+    const curAcc = m[1] || m[3] || '';
+    const next = nextAcc(curAcc);
+    return `${head}/${m[2]}${next}`;
+  }
+
   BandChart.ChordInput = {
     isValidChordText,
     normalizeChordText,
@@ -742,6 +797,7 @@
     formatChordHTML,
     formatChordSVGInner,
     applyAccidentalToChord,
+    applyAccidentalToSlashBass,
   };
 
   // Shared Chord Smart Autocomplete + Anti-Error Validation Helper
