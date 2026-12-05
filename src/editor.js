@@ -77,7 +77,7 @@
     let subRow = Math.floor((cy - rowTop) / subH);
     subRow = Math.max(0, Math.min(subRowCount - 1, subRow));
     const subRowCenterY = rowTop + subRow * subH + subH / 2;
-    const rhythmThirdY = rowTop + Math.round(G.rowHeight / 3);
+    const rhythmThirdY = rowTop + Math.max(36, Math.round((barObj.height || G.rowHeight) * 0.46));
 
     switch (type) {
       case 'section':
@@ -123,14 +123,14 @@
         return { x: sub16CenterX, y: subRowCenterY };
       }
       case 'instrument': {
-        const instY = cy <= rowTop + 12
-          ? rowTop + 4
-          : Math.max(rowTop + 4, Math.min(barObj.bottom - 14, rowTop + subRow * subH + 3));
+        const instY = cy <= rowTop + 26
+          ? rowTop + 26
+          : Math.max(rowTop + 24, Math.min(barObj.bottom - 14, rowTop + subRow * subH + 3));
         const instX = Math.max(barLeft + 4, Math.min(barObj.right - 26, cx));
         return { x: Math.round(instX * 10) / 10, y: Math.round(instY * 10) / 10 };
       }
       case 'chord':
-        return { x: Math.round(eighthStartX * 10) / 10, y: rowTop - 10 };
+        return { x: Math.round(eighthStartX * 10) / 10, y: rowTop + 12 };
       default:
         return { x: cx, y: cy };
     }
@@ -152,9 +152,9 @@
       }
 
       if (includeScreenHelpers) {
-        // Top-line 8 eighth-note chord slot boxes above each bar
+        // Inside top-edge 8 eighth-note chord slot boxes (below top line)
         let stripHtml = `<g class="no-print chord-top-strip">`;
-        stripHtml += `<line x1="${rowObj.left}" y1="${yTop - 19}" x2="${rowObj.right}" y2="${yTop - 19}" stroke="#e2e8f0" stroke-width="0.8" stroke-dasharray="2 2"/>`;
+        stripHtml += `<line x1="${rowObj.left}" y1="${yTop + 20}" x2="${rowObj.right}" y2="${yTop + 20}" stroke="#e2e8f0" stroke-width="0.8" stroke-dasharray="2 2"/>`;
         for (let b = 0; b < rowObj.bars.length; b++) {
           const barObj = rowObj.bars[b];
           const slotW = barObj.width / 8;
@@ -162,13 +162,14 @@
             const sx = barObj.left + sc * slotW;
             const isMain = sc === 0 || sc === 8;
             const isBeat = sc % 2 === 0;
-            stripHtml += `<line x1="${sx}" y1="${yTop - 19}" x2="${sx}" y2="${yTop}" stroke="${isMain ? '#cbd5e1' : isBeat ? '#cbd5e1' : '#e2e8f0'}" stroke-width="${isBeat ? '0.9' : '0.75'}" ${isBeat ? '' : 'stroke-dasharray="2 2"'}/>`;
+            stripHtml += `<line x1="${sx}" y1="${yTop}" x2="${sx}" y2="${yTop + 20}" stroke="${isMain ? '#cbd5e1' : isBeat ? '#cbd5e1' : '#e2e8f0'}" stroke-width="${isBeat ? '0.9' : '0.75'}" ${isBeat ? '' : 'stroke-dasharray="2 2"'}/>`;
           }
         }
         stripHtml += '</g>';
         gridLines += stripHtml;
       }
 
+      const unitW = layout.unitW || BandChart.GRID_UNIT_W;
       for (let b = 0; b < rowObj.bars.length; b++) {
         const barObj = rowObj.bars[b];
         if (showInnerGrid) {
@@ -177,7 +178,7 @@
             gridLines += `<line x1="${barObj.left}" y1="${ly}" x2="${barObj.right}" y2="${ly}" stroke="#e5e7eb" stroke-width="0.9"/>`;
           }
           for (let sc = 1; sc < barObj.wUnits; sc++) {
-            const lx = barObj.left + sc * BandChart.GRID_UNIT_W;
+            const lx = barObj.left + sc * unitW;
             gridLines += `<line x1="${lx}" y1="${barObj.top}" x2="${lx}" y2="${barObj.bottom}" stroke="#e5e7eb" stroke-width="0.9"/>`;
           }
         }
@@ -199,7 +200,7 @@
       }
     }
 
-    const titleLineX2 = Math.min(W - 180, Math.max(596, W - 198));
+    const titleLineX2 = Math.max(420, W - 198);
     return `<svg class="template-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
       <text x="${G.left + 2}" y="38" font-family="Georgia, 'Noto Serif TC', serif" font-size="16" fill="#111827">Key =</text>
       <text x="${G.left + 2}" y="64" font-family="Georgia, 'Noto Serif TC', serif" font-size="16" fill="#111827">Tempo =</text>
@@ -244,7 +245,7 @@
       const minX = barObj.left + 4;
       const maxX = Math.max(minX, barObj.right - width - 3);
       let x = Math.max(minX, Math.min(maxX, candX));
-      let y = Math.max(barObj.top + 4, Math.min(barObj.bottom - 14, candY));
+      let y = Math.max(barObj.top + 25, Math.min(barObj.bottom - 14, candY));
 
       for (let lane = 0; lane < 4; lane++) {
         let shifted = true;
@@ -265,7 +266,7 @@
 
       return {
         x: Math.max(minX, Math.min(maxX, Math.round(x * 10) / 10)),
-        y: Math.max(barObj.top + 4, Math.min(barObj.bottom - 14, Math.round(y * 10) / 10)),
+        y: Math.max(barObj.top + 25, Math.min(barObj.bottom - 14, Math.round(y * 10) / 10)),
       };
     }
 
@@ -340,7 +341,7 @@
           const svgHtml = hasDrumNotation
             ? BandChart.SVG.renderDrumBarNotationSVG(el.drumPattern, {
                 width: svgW,
-                height: 25,
+                height: 28,
                 color,
               })
             : BandChart.SVG.renderZhuozhuoBarMelodySVG(el.melodyPattern, {
@@ -697,6 +698,9 @@
       this.playheadEl = document.createElement('div');
       this.playheadEl.className = 'playhead-box no-print hidden';
 
+      this.msCursorEl = document.createElement('div');
+      this.msCursorEl.className = 'ms-measure-cursor no-print hidden';
+
       this.startBarEl = document.createElement('div');
       this.startBarEl.className = 'start-bar-marker no-print hidden';
       this.startBarEl.innerHTML = '<span>▶ 起點</span>';
@@ -709,6 +713,7 @@
       this.sheetEl.appendChild(this.headerInputsLayer);
       this.sheetEl.appendChild(this.elementsLayer);
       this.sheetEl.appendChild(this.barSelectLayer);
+      this.sheetEl.appendChild(this.msCursorEl);
       this.sheetEl.appendChild(this.startBarEl);
       this.sheetEl.appendChild(this.playheadEl);
       this.sheetEl.appendChild(this.guidesLayer);
@@ -999,6 +1004,28 @@
       this.playheadEl.classList.remove('hidden');
     }
 
+    updateMuseScoreCursor(barIdx, step16 = 0, span16 = 4, active = false) {
+      if (!this.msCursorEl) return;
+      if (!active || barIdx === null || barIdx === undefined) {
+        this.msCursorEl.classList.add('hidden');
+        return;
+      }
+      const layout = this.layout || BandChart.computePageLayout(this.store.state.song);
+      const barObj = layout.bars[Math.max(0, Math.min(layout.bars.length - 1, barIdx))];
+      if (!barObj) {
+        this.msCursorEl.classList.add('hidden');
+        return;
+      }
+      const clampedStep = Math.max(0, Math.min(15, Number(step16) || 0));
+      const stepW = barObj.width / 16;
+      const clampedSpan = Math.max(1, Math.min(16 - clampedStep, Number(span16) || 4));
+      this.msCursorEl.style.left = `${Math.round((barObj.left + clampedStep * stepW) * 10) / 10}px`;
+      this.msCursorEl.style.top = `${barObj.top}px`;
+      this.msCursorEl.style.width = `${Math.max(8, Math.round(clampedSpan * stepW * 10) / 10)}px`;
+      this.msCursorEl.style.height = `${barObj.height}px`;
+      this.msCursorEl.classList.remove('hidden');
+    }
+
     setZoom(zoom) {
       const layout = this.layout || BandChart.computePageLayout(this.store.state.song);
       this.zoom = Math.max(0.4, Math.min(2.4, Math.round(zoom * 1000) / 1000));
@@ -1110,7 +1137,7 @@
     getElementExtraStyle(el) {
       if (el.type === 'sixteenth') {
         const scale = el.scale || 1;
-        return `margin-top:${(-10.125 * scale).toFixed(2)}px;`;
+        return `margin-top:${(-8 * scale).toFixed(2)}px;`;
       }
       return '';
     }
@@ -1170,6 +1197,21 @@
           this.onPasteToBar?.(targetBar);
           return;
         }
+      }
+
+      if (this.toolMode === 'note-input') {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        const barIdx = this.getBarIndexAtCoords(pt.x, pt.y);
+        if (barIdx !== null) {
+          const barObj = layout.bars[barIdx];
+          const rawStep = Math.floor(((pt.x - barObj.left) / (barObj.width || 119)) * 16);
+          const step16 = Math.max(0, Math.min(15, rawStep));
+          this.activeBarIndex = barIdx;
+          this.setStartBarIndex(barIdx, true);
+          this.onNoteInputClick?.(barIdx, step16, pt, e);
+        }
+        return;
       }
 
       if (this.toolMode === 'bar-select') {
@@ -1649,7 +1691,7 @@
     getTopChordSlotAtCoords(x, y) {
       const layout = this.layout || BandChart.computePageLayout(this.store.state.song);
       for (const rowObj of layout.rows) {
-        if (y >= rowObj.top - 22 && y <= rowObj.top) {
+        if (y >= rowObj.top - 2 && y <= rowObj.top + 22) {
           for (const barObj of rowObj.bars) {
             if (x >= barObj.left - 2 && x <= barObj.right + 2) {
               const slot8 = Math.max(0, Math.min(7, Math.floor(((x - barObj.left) / barObj.width) * 8)));
@@ -1658,7 +1700,7 @@
                 slot8,
                 barObj,
                 x: Math.round((barObj.left + 2 + slot8 * (barObj.width / 8)) * 10) / 10,
-                y: Math.round((rowObj.top - 10) * 10) / 10,
+                y: Math.round((rowObj.top + 12) * 10) / 10,
               };
             }
           }
@@ -1675,7 +1717,7 @@
       const clampedSlot = Math.max(0, Math.min(7, slot8));
       const slotW = barObj.width / 8;
       const x = Math.round((barObj.left + 2 + clampedSlot * slotW) * 10) / 10;
-      const y = Math.round((barObj.top - 10) * 10) / 10;
+      const y = Math.round((barObj.top + 12) * 10) / 10;
 
       // Match any existing chord inside this 8th-note slot
       const existing = this.store.getActivePage().elements.find((el) => {
@@ -2116,11 +2158,14 @@
     nudgeSelected(dx, dy) {
       const els = this.getSelectedElements();
       if (els.length === 0) return;
+      const layout = this.layout || BandChart.computePageLayout(this.store.state.song);
+      const maxW = (layout && layout.pageWidth) || BandChart.PAGE_WIDTH;
+      const maxH = (layout && layout.pageHeight) || BandChart.PAGE_HEIGHT;
       const updates = els.map((el) => ({
         id: el.id,
         patch: {
-          x: Math.max(8, Math.min(BandChart.PAGE_WIDTH - 8, Math.round((el.x + dx) * 10) / 10)),
-          y: Math.max(8, Math.min(BandChart.PAGE_HEIGHT - 8, Math.round((el.y + dy) * 10) / 10)),
+          x: Math.max(8, Math.min(maxW - 8, Math.round((el.x + dx) * 10) / 10)),
+          y: Math.max(8, Math.min(maxH - 8, Math.round((el.y + dy) * 10) / 10)),
         },
       }));
       this.store.updateElementsBatch(updates);

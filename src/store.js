@@ -22,6 +22,7 @@
         title: '',
         key: 'C',
         tempo: '120',
+        paperSize: 'A4',
         showInnerGrid: true,
         defaultWholeRest: true,
         drumSoundMode: 'electronic',
@@ -99,6 +100,9 @@
         }
         if (mergedSong.defaultWholeRest === undefined) {
           mergedSong.defaultWholeRest = true;
+        }
+        if (!mergedSong.paperSize || !BandChart.PAPER_SIZES?.[mergedSong.paperSize]) {
+          mergedSong.paperSize = 'A4';
         }
         mergedSong.gridConfig = {
           globalWidthDelta: 0,
@@ -393,25 +397,24 @@
       this.notify('lineup');
     }
 
-    updateGridConfigWithReflow(updater) {
+    setPaperSizeWithReflow(nextPaperSize) {
+      const targetPaper = BandChart.PAPER_SIZES && BandChart.PAPER_SIZES[nextPaperSize] ? nextPaperSize : 'A4';
+      if (this.state.song.paperSize === targetPaper) return;
       const oldLayout = BandChart.computePageLayout(this.state.song);
       this.pushHistory();
-      const prevCfg = this.state.song.gridConfig || {
-        globalWidthDelta: 0,
-        globalHeightDelta: 0,
-        barWidthDeltas: {},
-        barHeightDeltas: {},
-      };
-      const nextCfg = updater(deepClone(prevCfg));
-      this.state.song.gridConfig = nextCfg;
+      this.state.song.paperSize = targetPaper;
       const newLayout = BandChart.computePageLayout(this.state.song);
+      this.remapBarsBetweenLayouts(oldLayout, newLayout);
+      this.notify('grid');
+    }
 
+    remapBarsBetweenLayouts(oldLayout, newLayout) {
       for (const page of this.state.pages) {
         for (const el of page.elements || []) {
           if (el.y < BandChart.GRID.top - 34) continue;
           const idx = BandChart.findNearestBarIndexForCoords(oldLayout, el.x, el.y);
           const ob = oldLayout.bars[idx];
-          const nb = newLayout.bars[idx];
+          const nb = newLayout.bars[idx] || newLayout.bars[newLayout.bars.length - 1];
           if (!ob || !nb) continue;
           const rx = ob.width > 0 ? (el.x - ob.left) / ob.width : 0;
           const dy = el.y - ob.top;
@@ -424,7 +427,7 @@
           if (anchorPt.y < BandChart.GRID.top - 34) continue;
           const idx = BandChart.findNearestBarIndexForCoords(oldLayout, anchorPt.x, anchorPt.y);
           const ob = oldLayout.bars[idx];
-          const nb = newLayout.bars[idx];
+          const nb = newLayout.bars[idx] || newLayout.bars[newLayout.bars.length - 1];
           if (!ob || !nb) continue;
           const dx = nb.left - ob.left;
           const dy = nb.top - ob.top;
@@ -434,6 +437,62 @@
           }
         }
       }
+    }
+
+    shiftBarsFromIndex(startBarIdx, deltaBars) {
+      if (!deltaBars) return;
+      const layout = BandChart.computePageLayout(this.state.song);
+      const total = layout.bars.length;
+      if (startBarIdx < 0 || startBarIdx >= total) return;
+      this.pushHistory();
+      const page = this.getActivePage();
+      const removeStart = deltaBars < 0 ? startBarIdx : -1;
+      const removeEnd = deltaBars < 0 ? startBarIdx + Math.abs(deltaBars) - 1 : -1;
+
+      const nextElements = [];
+      for (const el of page.elements || []) {
+        if (el.y < BandChart.GRID.top - 34) {
+          nextElements.push(el);
+          continue;
+        }
+        const idx = BandChart.findNearestBarIndexForCoords(layout, el.x, el.y);
+        if (idx === null || idx < startBarIdx) {
+          nextElements.push(el);
+          continue;
+        }
+        if (deltaBars < 0 && idx >= removeStart && idx <= removeEnd) {
+          continue;
+        }
+        const newIdx = idx + deltaBars;
+        if (newIdx < 0 || newIdx >= total) continue;
+        const ob = layout.bars[idx];
+        const nb = layout.bars[newIdx];
+        if (!ob || !nb) continue;
+        const rx = ob.width > 0 ? (el.x - ob.left) / ob.width : 0;
+        const dy = el.y - ob.top;
+        nextElements.push({
+          ...el,
+          x: Math.round((nb.left + rx * nb.width) * 10) / 10,
+          y: Math.round((nb.top + dy) * 10) / 10,
+        });
+      }
+      page.elements = nextElements;
+      this.notify('elements');
+    }
+
+    updateGridConfigWithReflow(updater) {
+      const oldLayout = BandChart.computePageLayout(this.state.song);
+      this.pushHistory();
+      const prevCfg = this.state.song.gridConfig || {
+        globalWidthDelta: 0,
+        globalHeightDelta: 0,
+        barWidthDeltas: {},
+        barHeightDeltas: {},
+      };
+      const nextCfg = updater(deepClone(prevCfg));
+      this.state.song.gridConfig = nextCfg;
+      const newLayout = BandChart.computePageLayout(this.state.song);
+      this.remapBarsBetweenLayouts(oldLayout, newLayout);
       this.notify('grid');
     }
 

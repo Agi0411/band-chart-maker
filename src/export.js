@@ -55,8 +55,8 @@
           anchor = 'anchor-left-center';
         } else if (el.type === 'sixteenth') {
           anchor = 'anchor-rhythm';
-          extraStyle = `margin-top:${(-10.125 * (el.scale || 1)).toFixed(2)}px;`;
-        } else if (el.type === 'rest' || el.type === 'jianpu' || el.type === 'timesig') {
+          extraStyle = `margin-top:${(-8 * (el.scale || 1)).toFixed(2)}px;`;
+        } else if (el.type === 'rest' || el.type === 'jianpu' || el.type === 'timesig' || el.type === 'accidental' || el.type === 'dot') {
           anchor = 'anchor-center';
         } else if (el.type === 'repeat') {
           anchor =
@@ -198,7 +198,7 @@
             4
           );
           const svgW = Math.max(54, Math.round(rowW - prefixEstW));
-          const svgH = hasDrumNotation ? 25 : 22;
+          const svgH = hasDrumNotation ? 28 : 22;
           elementsSVG += `<text x="${zx}" y="${el.y + 14}" font-family="'Noto Sans TC', system-ui, sans-serif" font-size="11" font-weight="700" fill="${color}">${escapeXML(prefixText)}</text>`;
           const inner = (hasDrumNotation
             ? BandChart.SVG.renderDrumBarNotationSVG(el.drumPattern, { width: svgW, height: svgH, color })
@@ -404,8 +404,8 @@
 
     const pageCount = pages.length;
     const layout = BandChart.computePageLayout(song);
-    const pdfW = 595.28;
-    const pdfH = Math.round((pdfW * (layout.pageHeight / layout.pageWidth)) * 100) / 100;
+    const pdfW = layout.pdfW || 595.28;
+    const pdfH = layout.pdfH || Math.round((pdfW * (layout.pageHeight / layout.pageWidth)) * 100) / 100;
 
     const offsets = {};
     pushStr('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n');

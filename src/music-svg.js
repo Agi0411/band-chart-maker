@@ -657,124 +657,370 @@
 
   function renderDrumBarNotationSVG(drumPattern, options = {}) {
     const beats = Math.max(1, Math.min(6, Number(options.beats) || 4));
-    const width = Math.max(76, Number(options.width) || 106);
-    const height = Math.max(22, Number(options.height) || 26);
+    const width = Math.max(76, Number(options.width) || 110);
+    const height = Math.max(24, Number(options.height) || 28);
     const color = options.color || '#111827';
     if (!hasAnyDrumHit(drumPattern)) return '';
 
-    // 5-line drum staff inside [0..height] leaving space above line 0 for cymbals/beams and below for kick stems
-    const lineYs = [6.5, 9.8, 13.1, 16.4, 19.7];
+    // 5-line standard drum staff with room above for cymbals/16th beams and below for kick stems/beams/dots
+    const lineYs = [7.2, 10.1, 13.0, 15.9, 18.8];
     let svgBody = lineYs
       .map(
         (ly) =>
-          `<line x1="1" y1="${ly}" x2="${width - 1}" y2="${ly}" stroke="#cbd5e1" stroke-width="0.65"/>`
+          `<line x1="1" y1="${ly}" x2="${width - 1}" y2="${ly}" stroke="#cbd5e1" stroke-width="0.6"/>`
       )
       .join('');
 
-    const hasHit = (pieceId, st16) => {
+    const hasHit16 = (pieceId, st16) => {
       const arr = drumPattern[pieceId];
       if (!Array.isArray(arr)) return false;
       if (arr.length >= 32) return Boolean(arr[st16 * 2] || arr[st16 * 2 + 1]);
       return Boolean(arr[st16]);
     };
 
-    const drawX = (cx, cy, r = 2.0) =>
-      `<line x1="${(cx - r).toFixed(1)}" y1="${(cy - r).toFixed(1)}" x2="${(cx + r).toFixed(1)}" y2="${(cy + r).toFixed(1)}" stroke="${color}" stroke-width="1.1" stroke-linecap="round"/>` +
-      `<line x1="${(cx - r).toFixed(1)}" y1="${(cy + r).toFixed(1)}" x2="${(cx + r).toFixed(1)}" y2="${(cy - r).toFixed(1)}" stroke="${color}" stroke-width="1.1" stroke-linecap="round"/>`;
+    const hasHit32Odd = (pieceId, st16) => {
+      const arr = drumPattern[pieceId];
+      if (!Array.isArray(arr) || arr.length < 32) return false;
+      return Boolean(arr[st16 * 2 + 1]);
+    };
 
-    const drawOval = (cx, cy, rx = 1.9, ry = 1.35) =>
+    const hasHit32Even = (pieceId, st16) => {
+      const arr = drumPattern[pieceId];
+      if (!Array.isArray(arr)) return false;
+      if (arr.length >= 32) return Boolean(arr[st16 * 2]);
+      return Boolean(arr[st16]);
+    };
+
+    const drawX = (cx, cy, r = 1.85) =>
+      `<line x1="${(cx - r).toFixed(1)}" y1="${(cy - r).toFixed(1)}" x2="${(cx + r).toFixed(1)}" y2="${(cy + r).toFixed(1)}" stroke="${color}" stroke-width="1.05" stroke-linecap="round"/>` +
+      `<line x1="${(cx - r).toFixed(1)}" y1="${(cy + r).toFixed(1)}" x2="${(cx + r).toFixed(1)}" y2="${(cy - r).toFixed(1)}" stroke="${color}" stroke-width="1.05" stroke-linecap="round"/>`;
+
+    const drawOval = (cx, cy, rx = 1.8, ry = 1.25) =>
       `<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx}" ry="${ry}" transform="rotate(-18 ${cx.toFixed(1)} ${cy.toFixed(1)})" fill="${color}"/>`;
 
+    const drawBeatDot = (cx, cy) =>
+      `<circle cx="${(cx + 3.0).toFixed(1)}" cy="${cy.toFixed(1)}" r="1.05" fill="${color}"/>`;
+
+    const drawInlineBeatRest = (kind, cx, cy, dotted = false) => {
+      let r = '';
+      if (kind === 'quarter') {
+        r = `<path d="M${(cx - 1.0).toFixed(1)} ${(cy - 3.6).toFixed(1)} L${(cx + 1.4).toFixed(1)} ${(cy - 1.2).toFixed(1)} L${(cx - 0.5).toFixed(1)} ${(cy + 0.5).toFixed(1)} L${(cx + 1.5).toFixed(1)} ${(cy + 2.4).toFixed(1)} C${(cx - 0.6).toFixed(1)} ${(cy + 2.1).toFixed(1)}, ${(cx - 1.2).toFixed(1)} ${(cy + 3.6).toFixed(1)}, ${(cx + 0.8).toFixed(1)} ${(cy + 4.3).toFixed(1)} C${(cx - 1.8).toFixed(1)} ${(cy + 3.8).toFixed(1)}, ${(cx - 1.8).toFixed(1)} ${(cy + 1.5).toFixed(1)}, ${(cx + 0.2).toFixed(1)} ${(cy + 1.4).toFixed(1)} L${(cx - 1.5).toFixed(1)} ${(cy - 0.3).toFixed(1)} L${(cx + 0.4).toFixed(1)} ${(cy - 1.8).toFixed(1)} Z" fill="${color}"/>`;
+      } else if (kind === 'eighth') {
+        r = `<circle cx="${(cx - 0.9).toFixed(1)}" cy="${(cy - 1.2).toFixed(1)}" r="1.0" fill="${color}"/>` +
+          `<path d="M${(cx - 0.9).toFixed(1)} ${(cy - 0.7).toFixed(1)} Q${(cx + 0.5).toFixed(1)} ${(cy - 0.5).toFixed(1)}, ${(cx + 1.4).toFixed(1)} ${(cy - 1.8).toFixed(1)} L${(cx - 0.3).toFixed(1)} ${(cy + 3.2).toFixed(1)}" fill="none" stroke="${color}" stroke-width="0.95" stroke-linecap="round"/>`;
+      } else if (kind === 'sixteenth') {
+        r = `<circle cx="${(cx - 0.7).toFixed(1)}" cy="${(cy - 2.0).toFixed(1)}" r="0.85" fill="${color}"/>` +
+          `<circle cx="${(cx - 1.3).toFixed(1)}" cy="${(cy + 0.4).toFixed(1)}" r="0.85" fill="${color}"/>` +
+          `<path d="M${(cx - 0.7).toFixed(1)} ${(cy - 1.6).toFixed(1)} Q${(cx + 0.6).toFixed(1)} ${(cy - 1.4).toFixed(1)}, ${(cx + 1.3).toFixed(1)} ${(cy - 2.5).toFixed(1)} L${(cx - 0.3).toFixed(1)} ${(cy + 3.5).toFixed(1)}" fill="none" stroke="${color}" stroke-width="0.88" stroke-linecap="round"/>` +
+          `<path d="M${(cx - 1.3).toFixed(1)} ${(cy + 0.8).toFixed(1)} Q${(cx - 0.1).toFixed(1)} ${(cy + 1.0).toFixed(1)}, ${(cx + 0.6).toFixed(1)} ${(cy).toFixed(1)}" fill="none" stroke="${color}" stroke-width="0.88" stroke-linecap="round"/>`;
+      }
+      if (dotted) {
+        r += `<circle cx="${(cx + 2.7).toFixed(1)}" cy="${(cy + 0.3).toFixed(1)}" r="0.95" fill="${color}"/>`;
+      }
+      return r;
+    };
+
+    // Music-theory beat decomposition for 4 sixteenth slots -> exact beams, stubs, dots, rests
+    const decomposeBeatRhythm = (mask) => {
+      switch (mask) {
+        case 0: // 0000: silent beat -> quarter rest
+          return { rests: [{ slot: 1.5, kind: 'quarter', dotted: false }], notes: [], beam: null, stubs: [], beams16: [] };
+        case 8: // 1000: quarter note (no flag/beam)
+          return { rests: [], notes: [{ slot: 0, dotted: false }], beam: null, stubs: [], beams16: [] };
+        case 10: // 1010: two 8th notes beamed
+          return { rests: [], notes: [{ slot: 0 }, { slot: 2 }], beam: [0, 2], stubs: [], beams16: [] };
+        case 9: // 1001: dotted 8th + 16th syncopation
+          return {
+            rests: [],
+            notes: [{ slot: 0, dotted: true }, { slot: 3 }],
+            beam: [0, 3],
+            stubs: [{ slot: 3, dir: 'left', level: 2 }],
+            beams16: [],
+          };
+        case 12: // 1100: two 16ths + 8th rest
+          return {
+            rests: [{ slot: 2.5, kind: 'eighth', dotted: false }],
+            notes: [{ slot: 0 }, { slot: 1 }],
+            beam: [0, 1],
+            stubs: [],
+            beams16: [[0, 1]],
+          };
+        case 14: // 1110: two 16ths + 8th
+          return {
+            rests: [],
+            notes: [{ slot: 0 }, { slot: 1 }, { slot: 2 }],
+            beam: [0, 2],
+            stubs: [],
+            beams16: [[0, 1]],
+          };
+        case 11: // 1011: 8th + two 16ths
+          return {
+            rests: [],
+            notes: [{ slot: 0 }, { slot: 2 }, { slot: 3 }],
+            beam: [0, 3],
+            stubs: [],
+            beams16: [[2, 3]],
+          };
+        case 13: // 1101: 16th + syncopated 8th + 16th
+          return {
+            rests: [],
+            notes: [{ slot: 0 }, { slot: 1 }, { slot: 3 }],
+            beam: [0, 3],
+            stubs: [
+              { slot: 0, dir: 'right', level: 2 },
+              { slot: 3, dir: 'left', level: 2 },
+            ],
+            beams16: [],
+          };
+        case 15: // 1111: four 16ths
+          return {
+            rests: [],
+            notes: [{ slot: 0 }, { slot: 1 }, { slot: 2 }, { slot: 3 }],
+            beam: [0, 3],
+            stubs: [],
+            beams16: [[0, 3]],
+          };
+        case 2: // 0010: 8th rest + 8th note
+          return {
+            rests: [{ slot: 0.5, kind: 'eighth', dotted: false }],
+            notes: [{ slot: 2 }],
+            beam: null,
+            stubs: [{ slot: 2, dir: 'right', level: 1 }],
+            beams16: [],
+          };
+        case 3: // 0011: 8th rest + two 16ths
+          return {
+            rests: [{ slot: 0.5, kind: 'eighth', dotted: false }],
+            notes: [{ slot: 2 }, { slot: 3 }],
+            beam: [2, 3],
+            stubs: [],
+            beams16: [[2, 3]],
+          };
+        case 1: // 0001: dotted 8th rest + 16th note
+          return {
+            rests: [{ slot: 0.85, kind: 'eighth', dotted: true }],
+            notes: [{ slot: 3 }],
+            beam: null,
+            stubs: [
+              { slot: 3, dir: 'left', level: 1 },
+              { slot: 3, dir: 'left', level: 2 },
+            ],
+            beams16: [],
+          };
+        case 4: // 0100: 16th rest + dotted 8th note (syncopated "e")
+          return {
+            rests: [{ slot: 0, kind: 'sixteenth', dotted: false }],
+            notes: [{ slot: 1, dotted: true }],
+            beam: null,
+            stubs: [{ slot: 1, dir: 'right', level: 1 }],
+            beams16: [],
+          };
+        case 6: // 0110: 16th rest + 16th + 8th
+          return {
+            rests: [{ slot: 0, kind: 'sixteenth', dotted: false }],
+            notes: [{ slot: 1 }, { slot: 2 }],
+            beam: [1, 2],
+            stubs: [{ slot: 1, dir: 'right', level: 2 }],
+            beams16: [],
+          };
+        case 7: // 0111: 16th rest + three 16ths
+          return {
+            rests: [{ slot: 0, kind: 'sixteenth', dotted: false }],
+            notes: [{ slot: 1 }, { slot: 2 }, { slot: 3 }],
+            beam: [1, 3],
+            stubs: [],
+            beams16: [[1, 3]],
+          };
+        case 5: // 0101: 16th rest + syncopated 8th + 16th
+          return {
+            rests: [{ slot: 0, kind: 'sixteenth', dotted: false }],
+            notes: [{ slot: 1 }, { slot: 3 }],
+            beam: [1, 3],
+            stubs: [{ slot: 3, dir: 'left', level: 2 }],
+            beams16: [],
+          };
+        default:
+          return { rests: [], notes: [], beam: null, stubs: [], beams16: [] };
+      }
+    };
+
     const beatW = (width - 4) / beats;
-    const beamTopY = 1.6;
+    const upperPieces = ['crashL', 'crashR', 'china', 'splash', 'hihatOpen', 'hihatClosed', 'tom1', 'snare', 'crossstick', 'clap', 'tom2', 'floorTom'];
 
     for (let b = 0; b < beats; b++) {
       const bx = 2 + b * beatW;
       const slotW = beatW / 4;
-      const topStemSlots = [];
+      const stemXOf = (slotFloat, stemDir) => bx + (slotFloat + 0.5) * slotW + (stemDir === 'up' ? 1.45 : -1.45);
+      const centerXOf = (slotFloat) => bx + (slotFloat + 0.5) * slotW;
+
+      // 1. Upper voice mask across 4 sixteenth slots
+      let upperMask = 0;
+      const slotLowY = [null, null, null, null];
+      const slotHeadY = [null, null, null, null];
+      const sub32Offsets = [];
 
       for (let s = 0; s < 4; s++) {
         const st16 = b * 4 + s;
         if (st16 >= 16) break;
-        const cx = bx + (s + 0.5) * slotW;
+        const cx = centerXOf(s);
+        const anyUpper = upperPieces.some((pid) => hasHit16(pid, st16));
+        if (!anyUpper) continue;
+        upperMask |= 1 << (3 - s);
 
-        const hasCrash =
-          hasHit('crashL', st16) || hasHit('crashR', st16) || hasHit('china', st16) || hasHit('splash', st16);
-        const hasHHOpen = hasHit('hihatOpen', st16);
-        const hasHHClosed = hasHit('hihatClosed', st16);
-        const hasTom1 = hasHit('tom1', st16);
-        const hasTom2 = hasHit('tom2', st16);
-        const hasFloor = hasHit('floorTom', st16);
-        const hasCross = hasHit('crossstick', st16) || hasHit('clap', st16);
-        const hasSnare = hasHit('snare', st16);
-        const hasKick = hasHit('kick', st16);
-
-        let lowestTopY = null;
-        const markTopY = (ny) => {
-          if (lowestTopY === null || ny > lowestTopY) lowestTopY = ny;
+        let lowestY = null;
+        let dotY = 11.4;
+        const markY = (ny) => {
+          if (lowestY === null || ny > lowestY) lowestY = ny;
         };
 
+        const hasCrash =
+          hasHit32Even('crashL', st16) ||
+          hasHit32Even('crashR', st16) ||
+          hasHit32Even('china', st16) ||
+          hasHit32Even('splash', st16);
+        const hasHHOpen = hasHit32Even('hihatOpen', st16);
+        const hasHHClosed = hasHit32Even('hihatClosed', st16);
+        const hasTom1 = hasHit32Even('tom1', st16);
+        const hasTom2 = hasHit32Even('tom2', st16);
+        const hasFloor = hasHit32Even('floorTom', st16);
+        const hasCross = hasHit32Even('crossstick', st16) || hasHit32Even('clap', st16);
+        const hasSnare = hasHit32Even('snare', st16);
+
         if (hasCrash) {
-          svgBody += drawX(cx, 3.8, 2.2);
-          svgBody += `<line x1="${(cx - 2.8).toFixed(1)}" y1="3.8" x2="${(cx + 2.8).toFixed(1)}" y2="3.8" stroke="${color}" stroke-width="0.6" opacity="0.55"/>`;
-          markTopY(3.8);
+          svgBody += drawX(cx, 4.4, 2.0);
+          svgBody += `<line x1="${(cx - 2.6).toFixed(1)}" y1="4.4" x2="${(cx + 2.6).toFixed(1)}" y2="4.4" stroke="${color}" stroke-width="0.55" opacity="0.55"/>`;
+          markY(4.4);
+          dotY = 4.4;
         } else if (hasHHOpen) {
-          svgBody += `<circle cx="${cx.toFixed(1)}" cy="5.4" r="2.2" fill="none" stroke="${color}" stroke-width="0.85"/>`;
-          svgBody += drawX(cx, 5.4, 1.55);
-          markTopY(5.4);
+          svgBody += `<circle cx="${cx.toFixed(1)}" cy="5.7" r="2.1" fill="none" stroke="${color}" stroke-width="0.8"/>`;
+          svgBody += drawX(cx, 5.7, 1.4);
+          markY(5.7);
+          dotY = 5.7;
         } else if (hasHHClosed) {
-          svgBody += drawX(cx, 5.4, 1.85);
-          markTopY(5.4);
+          svgBody += drawX(cx, 5.7, 1.75);
+          markY(5.7);
+          dotY = 5.7;
         }
 
         if (hasTom1) {
-          svgBody += drawOval(cx, 8.2);
-          markTopY(8.2);
+          svgBody += drawOval(cx, 8.6);
+          markY(8.6);
+          dotY = 8.6;
         }
         if (hasSnare) {
-          svgBody += drawOval(cx, 11.4);
-          markTopY(11.4);
+          svgBody += drawOval(cx, 11.5);
+          markY(11.5);
+          dotY = 11.5;
         } else if (hasCross) {
-          svgBody += drawX(cx, 11.4, 1.8);
-          markTopY(11.4);
+          svgBody += drawX(cx, 11.5, 1.7);
+          markY(11.5);
+          dotY = 11.5;
         }
         if (hasTom2) {
-          svgBody += drawOval(cx, 13.1);
-          markTopY(13.1);
+          svgBody += drawOval(cx, 13.0);
+          markY(13.0);
+          dotY = 13.0;
         }
         if (hasFloor) {
-          svgBody += drawOval(cx, 14.8);
-          markTopY(14.8);
+          svgBody += drawOval(cx, 14.5);
+          markY(14.5);
+          dotY = 14.5;
         }
 
-        if (lowestTopY !== null) {
-          topStemSlots.push({ s, cx, lowestTopY });
+        // Check 32nd off-beat stroke inside this 16th slot
+        const hasOdd32 = upperPieces.some((pid) => hasHit32Odd(pid, st16));
+        if (hasOdd32) {
+          const ox = centerXOf(s + 0.5);
+          const oy = hasSnare || hasHit32Odd('snare', st16) ? 11.5 : hasHit32Odd('tom1', st16) ? 8.6 : hasHit32Odd('tom2', st16) ? 13.0 : hasHit32Odd('floorTom', st16) ? 14.5 : 5.7;
+          svgBody += oy <= 6 ? drawX(ox, oy, 1.55) : drawOval(ox, oy, 1.55, 1.1);
+          sub32Offsets.push({ s, ox, oy });
+          if (lowestY === null) markY(oy);
         }
 
-        if (hasKick) {
-          svgBody += drawOval(cx, 18.1);
-          svgBody += `<line x1="${(cx - 1.5).toFixed(1)}" y1="18.4" x2="${(cx - 1.5).toFixed(1)}" y2="${(height - 1.2).toFixed(1)}" stroke="${color}" stroke-width="0.9"/>`;
-        }
+        slotLowY[s] = lowestY !== null ? lowestY : 11.5;
+        slotHeadY[s] = dotY;
       }
 
-      if (topStemSlots.length > 0) {
-        topStemSlots.forEach((st) => {
-          const sx = st.cx + 1.4;
-          svgBody += `<line x1="${sx.toFixed(1)}" y1="${beamTopY}" x2="${sx.toFixed(1)}" y2="${st.lowestTopY.toFixed(1)}" stroke="${color}" stroke-width="0.9"/>`;
-        });
-        if (topStemSlots.length >= 2) {
-          const firstX = topStemSlots[0].cx + 1.4;
-          const lastX = topStemSlots[topStemSlots.length - 1].cx + 1.4;
-          svgBody += `<rect x="${firstX.toFixed(1)}" y="${beamTopY}" width="${Math.max(2, lastX - firstX).toFixed(1)}" height="1.5" fill="${color}"/>`;
-          // Add secondary 16th beam between adjacent 16th-subdivision hits
-          for (let i = 0; i < topStemSlots.length - 1; i++) {
-            if (topStemSlots[i + 1].s - topStemSlots[i].s === 1) {
-              const ax1 = topStemSlots[i].cx + 1.4;
-              const ax2 = topStemSlots[i + 1].cx + 1.4;
-              svgBody += `<rect x="${ax1.toFixed(1)}" y="${(beamTopY + 2.1).toFixed(1)}" width="${Math.max(2, ax2 - ax1).toFixed(1)}" height="1.15" fill="${color}"/>`;
-            }
-          }
+      // Draw Upper Voice Stems, Beams, Dots & Rests per Beat Theory
+      const upperDecomp = decomposeBeatRhythm(upperMask);
+      upperDecomp.rests.forEach((r) => {
+        svgBody += drawInlineBeatRest(r.kind, centerXOf(r.slot), 12.6, r.dotted);
+      });
+      const upBeamY1 = 1.4;
+      const upBeamY2 = 3.2;
+      upperDecomp.notes.forEach((n) => {
+        const sx = stemXOf(n.slot, 'up');
+        const ny = slotLowY[n.slot] ?? 11.5;
+        svgBody += `<line x1="${sx.toFixed(1)}" y1="${upBeamY1}" x2="${sx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="${color}" stroke-width="0.9"/>`;
+        if (n.dotted) {
+          svgBody += drawBeatDot(centerXOf(n.slot), slotHeadY[n.slot] ?? 5.7);
         }
+      });
+      if (upperDecomp.beam) {
+        const x1 = stemXOf(upperDecomp.beam[0], 'up') - 0.45;
+        const x2 = stemXOf(upperDecomp.beam[1], 'up') + 0.45;
+        svgBody += `<rect x="${x1.toFixed(1)}" y="${upBeamY1}" width="${Math.max(2, x2 - x1).toFixed(1)}" height="1.4" fill="${color}"/>`;
+      }
+      upperDecomp.beams16.forEach(([sA, sB]) => {
+        const x1 = stemXOf(sA, 'up') - 0.45;
+        const x2 = stemXOf(sB, 'up') + 0.45;
+        svgBody += `<rect x="${x1.toFixed(1)}" y="${upBeamY2}" width="${Math.max(2, x2 - x1).toFixed(1)}" height="1.2" fill="${color}"/>`;
+      });
+      upperDecomp.stubs.forEach((st) => {
+        const sx = stemXOf(st.slot, 'up');
+        const stubW = Math.min(4.2, slotW * 0.65);
+        const by = st.level === 2 ? upBeamY2 : upBeamY1;
+        const rx = st.dir === 'right' ? sx - 0.45 : sx - stubW + 0.45;
+        svgBody += `<rect x="${rx.toFixed(1)}" y="${by}" width="${stubW.toFixed(1)}" height="1.25" fill="${color}"/>`;
+      });
+      sub32Offsets.forEach((sub) => {
+        const sx1 = stemXOf(sub.s, 'up');
+        const sx2 = sub.ox + 1.3;
+        svgBody += `<line x1="${sx2.toFixed(1)}" y1="${upBeamY1}" x2="${sx2.toFixed(1)}" y2="${sub.oy.toFixed(1)}" stroke="${color}" stroke-width="0.85"/>`;
+        svgBody += `<rect x="${sx1.toFixed(1)}" y="4.7" width="${Math.max(1.8, sx2 - sx1).toFixed(1)}" height="1.0" fill="${color}"/>`;
+      });
+
+      // 2. Lower Voice (Kick Drum — Stems DOWN with accurate rhythm beams, dots & syncopated rests)
+      let kickMask = 0;
+      for (let s = 0; s < 4; s++) {
+        const st16 = b * 4 + s;
+        if (st16 >= 16) break;
+        if (hasHit16('kick', st16)) {
+          kickMask |= 1 << (3 - s);
+          svgBody += drawOval(centerXOf(s), 17.5, 1.75, 1.25);
+        }
+      }
+      if (kickMask !== 0) {
+        const kickDecomp = decomposeBeatRhythm(kickMask);
+        const downBeamY1 = height - 1.5;
+        const downBeamY2 = height - 3.3;
+        kickDecomp.rests.forEach((r) => {
+          svgBody += drawInlineBeatRest(r.kind, centerXOf(r.slot), 21.8, r.dotted);
+        });
+        kickDecomp.notes.forEach((n) => {
+          const sx = stemXOf(n.slot, 'down');
+          svgBody += `<line x1="${sx.toFixed(1)}" y1="17.8" x2="${sx.toFixed(1)}" y2="${downBeamY1.toFixed(1)}" stroke="${color}" stroke-width="0.9"/>`;
+          if (n.dotted) {
+            svgBody += drawBeatDot(centerXOf(n.slot), 17.5);
+          }
+        });
+        if (kickDecomp.beam) {
+          const x1 = stemXOf(kickDecomp.beam[0], 'down') - 0.45;
+          const x2 = stemXOf(kickDecomp.beam[1], 'down') + 0.45;
+          svgBody += `<rect x="${x1.toFixed(1)}" y="${(downBeamY1 - 1.3).toFixed(1)}" width="${Math.max(2, x2 - x1).toFixed(1)}" height="1.35" fill="${color}"/>`;
+        }
+        kickDecomp.beams16.forEach(([sA, sB]) => {
+          const x1 = stemXOf(sA, 'down') - 0.45;
+          const x2 = stemXOf(sB, 'down') + 0.45;
+          svgBody += `<rect x="${x1.toFixed(1)}" y="${(downBeamY2 - 1.1).toFixed(1)}" width="${Math.max(2, x2 - x1).toFixed(1)}" height="1.15" fill="${color}"/>`;
+        });
+        kickDecomp.stubs.forEach((st) => {
+          const sx = stemXOf(st.slot, 'down');
+          const stubW = Math.min(4.2, slotW * 0.65);
+          const by = st.level === 2 ? downBeamY2 - 1.1 : downBeamY1 - 1.25;
+          const rx = st.dir === 'right' ? sx - 0.45 : sx - stubW + 0.45;
+          svgBody += `<rect x="${rx.toFixed(1)}" y="${by.toFixed(1)}" width="${stubW.toFixed(1)}" height="1.2" fill="${color}"/>`;
+        });
       }
     }
 

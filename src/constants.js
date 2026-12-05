@@ -4,6 +4,19 @@
   BandChart.PAGE_WIDTH = 794;
   BandChart.PAGE_HEIGHT = 1123;
 
+  BandChart.PAPER_SIZES = {
+    A4: { id: 'A4', label: 'A4 直式 (210×297mm)', width: 794, height: 1123, pdfW: 595.28, pdfH: 841.89, barsPerRow: 6, rows: 9 },
+    'A4-L': { id: 'A4-L', label: 'A4 橫式 (297×210mm)', width: 1123, height: 794, pdfW: 841.89, pdfH: 595.28, barsPerRow: 8, rows: 6 },
+    A3: { id: 'A3', label: 'A3 直式 (297×420mm)', width: 1123, height: 1587, pdfW: 841.89, pdfH: 1190.55, barsPerRow: 8, rows: 13 },
+    B4: { id: 'B4', label: 'B4 直式 (250×353mm)', width: 945, height: 1334, pdfW: 708.66, pdfH: 1000.63, barsPerRow: 7, rows: 11 },
+    B5: { id: 'B5', label: 'B5 直式 (176×250mm)', width: 665, height: 945, pdfW: 498.9, pdfH: 708.66, barsPerRow: 5, rows: 7 },
+    Letter: { id: 'Letter', label: 'Letter (8.5×11in)', width: 816, height: 1056, pdfW: 612, pdfH: 792, barsPerRow: 6, rows: 8 },
+  };
+
+  BandChart.getPaperSpec = function getPaperSpec(paperSize) {
+    return BandChart.PAPER_SIZES[paperSize] || BandChart.PAPER_SIZES.A4;
+  };
+
   BandChart.GRID = {
     rows: 9,
     barsPerRow: 6,
@@ -231,30 +244,39 @@
 
   BandChart.computePageLayout = function computePageLayout(song) {
     const G = BandChart.GRID;
+    const spec = BandChart.getPaperSpec(song && song.paperSize);
     const cfg = (song && song.gridConfig) || {};
     const gW = Number(cfg.globalWidthDelta) || 0;
     const gH = Number(cfg.globalHeightDelta) || 0;
     const barWMap = cfg.barWidthDeltas || {};
     const barHMap = cfg.barHeightDeltas || {};
 
-    const totalBars = G.rows * G.barsPerRow; // 54
-    const maxRowUnits = G.barsPerRow * G.subCols; // 24 grid units = 714px (6 default bars)
+    const pageWidth = spec.width;
+    const pageHeight = spec.height; // Fixed to chosen paper size; adjusting bar sizes never alters paper size
+    const marginX = G.left;
+    const usableW = pageWidth - marginX * 2;
+    const barsPerRow = spec.barsPerRow || G.barsPerRow;
+    const maxRowUnits = barsPerRow * G.subCols;
+    const unitW = usableW / maxRowUnits;
+    const totalBars = (spec.rows || G.rows) * barsPerRow;
+
     const bars = [];
     const rows = [];
     let curTop = G.top;
     let barIdx = 0;
     let r = 0;
+    const maxBottomY = pageHeight - 28;
 
     while (barIdx < totalBars) {
-      let curLeft = G.left;
+      let curLeft = marginX;
       let curUnits = 0;
       let maxRowH = 0;
       const rowBars = [];
+      let peekIdx = barIdx;
 
-      while (barIdx < totalBars) {
-        const idx = barIdx;
-        const wDelta = Number(barWMap[idx] ?? barWMap[String(idx)]) || 0;
-        const hDelta = Number(barHMap[idx] ?? barHMap[String(idx)]) || 0;
+      while (peekIdx < totalBars) {
+        const wDelta = Number(barWMap[peekIdx] ?? barWMap[String(peekIdx)]) || 0;
+        const hDelta = Number(barHMap[peekIdx] ?? barHMap[String(peekIdx)]) || 0;
         const wUnits = Math.max(2, Math.min(maxRowUnits, G.subCols + gW + wDelta));
         const hUnits = Math.max(2, Math.min(16, G.subRows + gH + hDelta));
 
@@ -262,11 +284,11 @@
           break;
         }
 
-        const width = Math.round(wUnits * BandChart.GRID_UNIT_W * 100) / 100;
+        const width = Math.round(wUnits * unitW * 100) / 100;
         const height = Math.round(hUnits * BandChart.GRID_UNIT_H * 100) / 100;
 
-        const barObj = {
-          index: idx,
+        rowBars.push({
+          index: peekIdx,
           row: r,
           bar: rowBars.length,
           wUnits,
@@ -277,24 +299,28 @@
           bottom: Math.round((curTop + height) * 100) / 100,
           width,
           height,
-        };
-        bars.push(barObj);
-        rowBars.push(barObj);
+        });
         curLeft += width;
         curUnits += wUnits;
         if (height > maxRowH) maxRowH = height;
-        barIdx++;
+        peekIdx++;
       }
 
+      if (rows.length > 0 && curTop + maxRowH > maxBottomY) {
+        break;
+      }
+
+      barIdx = peekIdx;
+      rowBars.forEach((b) => bars.push(b));
       const rowRight = curLeft;
       rows.push({
         row: r,
         top: Math.round(curTop * 100) / 100,
         bottom: Math.round((curTop + maxRowH) * 100) / 100,
         height: maxRowH,
-        left: G.left,
+        left: marginX,
         right: Math.round(rowRight * 100) / 100,
-        width: Math.round((rowRight - G.left) * 100) / 100,
+        width: Math.round((rowRight - marginX) * 100) / 100,
         bars: rowBars,
       });
 
@@ -302,11 +328,17 @@
       r++;
     }
 
-    const lastRowBottom = rows.length > 0 ? rows[rows.length - 1].bottom : BandChart.PAGE_HEIGHT - 48;
-    const pageWidth = BandChart.PAGE_WIDTH;
-    const pageHeight = Math.max(BandChart.PAGE_HEIGHT, Math.ceil(lastRowBottom + 48));
-
-    return { pageWidth, pageHeight, bars, rows };
+    return {
+      paperSize: spec.id,
+      pdfW: spec.pdfW,
+      pdfH: spec.pdfH,
+      barsPerRow,
+      unitW,
+      pageWidth,
+      pageHeight,
+      bars,
+      rows,
+    };
   };
 
   BandChart.findBarIndexForCoords = function findBarIndexForCoords(layout, x, y, allowAbovePx = 0) {

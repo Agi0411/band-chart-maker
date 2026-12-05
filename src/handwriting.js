@@ -597,7 +597,7 @@
       const ctx = this.ctx;
       ctx.save();
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      ctx.clearRect(0, 0, BandChart.PAGE_WIDTH, BandChart.PAGE_HEIGHT);
+      ctx.clearRect(0, 0, this.pageWidth || BandChart.PAGE_WIDTH, this.pageHeight || BandChart.PAGE_HEIGHT);
 
       const page = this.store.getActivePage();
       const visibleStrokes = page.strokes.filter((s) => !this.erasedIdsInGesture.has(s.id));

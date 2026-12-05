@@ -79,6 +79,14 @@
           <span>輔助格線</span>
         </label>
         <button id="btn-grid-size-shortcut" type="button" class="btn btn-sm" title="以輔助線格數為單位調整小節寬度與高度（整體或單一小節）">📐 格線尺寸</button>
+        <select id="sel-paper-size" class="select-compact" title="紙張大小（預設 A4，調整小節寬高不更動紙張大小）" aria-label="紙張大小">
+          <option value="A4">紙張: A4</option>
+          <option value="A4-L">紙張: A4 橫式</option>
+          <option value="A3">紙張: A3</option>
+          <option value="B4">紙張: B4</option>
+          <option value="B5">紙張: B5</option>
+          <option value="Letter">紙張: Letter</option>
+        </select>
 
         <div class="btn-group zoom-group">
           <button id="btn-zoom-out" type="button" class="btn btn-sm" title="縮小">－</button>
@@ -108,6 +116,9 @@
         </button>
         <button id="tool-bar-select" type="button" class="mode-btn" data-mode="bar-select" title="拖曳選取單一或長段小節，可複製貼上或調整小節寬高 (B)">
           <span>⊞</span> 選取小節
+        </button>
+        <button id="tool-note-input" type="button" class="mode-btn" data-mode="note-input" title="MuseScore 小節步進記譜輸入模式 (N)">
+          <span>🎼</span> 記譜輸入 (N)
         </button>
         <button id="tool-pan" type="button" class="mode-btn" data-mode="pan" title="直接拖曳移動操作區畫面（或用滑鼠中鍵／單指觸控空白處）">
           <span>✋</span> 移動畫面
@@ -231,12 +242,49 @@
       </div>
 
       <div id="idle-tip" class="context-panel idle-tip">
-        <span>💡 提示：點擊小節可調整寬高與編排；Shift+點擊小節可連續選取；雙擊小節頂端 8 格可快速輸入和弦。</span>
+        <span>💡 提示：點擊小節可調整寬高與編排；按 <code>N</code> 啟動 MuseScore 記譜／小節編輯；雙擊小節頂線下方 8 格可快速輸入和弦。</span>
       </div>
 
       <div class="mode-dock-toggles">
         <button id="btn-toggle-right-top" type="button" class="btn btn-xs" title="收合或展開右側屬性視窗">屬性 ▸</button>
         <button id="btn-toggle-bottom-top" type="button" class="btn btn-xs" title="收合或展開下方編輯視窗">編輯區 ▾</button>
+      </div>
+    </div>
+
+    <!-- MuseScore Style Measure Editing & Step Input Bar -->
+    <div id="musescore-toolbar" class="musescore-toolbar hidden no-print" role="toolbar" aria-label="MuseScore 小節編輯工具列">
+      <div class="ms-tb-group">
+        <span class="ms-tb-badge" id="ms-cursor-badge">🎼 第 1 小節 · 第 1 拍</span>
+        <div class="segmented-mini" id="ms-target-switch" title="步進輸入目標類型">
+          <button type="button" class="seg-btn is-active" data-target="note">簡譜音高</button>
+          <button type="button" class="seg-btn" data-target="rhythm">切分拍點</button>
+          <button type="button" class="seg-btn" data-target="chord">和弦</button>
+        </div>
+      </div>
+      <div class="ms-tb-group" id="ms-duration-group" title="MuseScore 時值快捷鍵 2~7">
+        <button type="button" class="btn btn-xs ms-dur-btn" data-dur="whole">7 全</button>
+        <button type="button" class="btn btn-xs ms-dur-btn" data-dur="half">6 二分</button>
+        <button type="button" class="btn btn-xs ms-dur-btn is-active" data-dur="quarter">5 四分</button>
+        <button type="button" class="btn btn-xs ms-dur-btn" data-dur="eighth">4 八分</button>
+        <button type="button" class="btn btn-xs ms-dur-btn" data-dur="sixteenth">3 十六</button>
+        <button type="button" class="btn btn-xs ms-dur-btn" data-dur="thirtysecond">2 三二</button>
+      </div>
+      <div class="ms-tb-group">
+        <button id="ms-btn-dot" type="button" class="btn btn-xs" title="附點切換 (.)">. 附點</button>
+        <button id="ms-btn-rest" type="button" class="btn btn-xs" title="休止符切換 (0)">0 休止</button>
+        <button id="ms-btn-flat" type="button" class="btn btn-xs" title="降記號">♭</button>
+        <button id="ms-btn-nat" type="button" class="btn btn-xs" title="還原記號">♮</button>
+        <button id="ms-btn-sharp" type="button" class="btn btn-xs" title="升記號">♯</button>
+        <button id="ms-btn-q" type="button" class="btn btn-xs" title="切分加細／減半時值 (Q)">Q 細分</button>
+        <button id="ms-btn-w" type="button" class="btn btn-xs" title="切分加寬／倍長時值 (W)">W 加寬</button>
+      </div>
+      <div class="ms-tb-group">
+        <button id="ms-btn-step-prev" type="button" class="btn btn-xs" title="游標退後 (←)">◀</button>
+        <button id="ms-btn-step-next" type="button" class="btn btn-xs" title="游標前進 (→)">▶</button>
+        <button id="ms-btn-insert-bar" type="button" class="btn btn-xs" title="從目前小節插入 1 空白小節並將後續內容後移 (Ctrl/Cmd+I)">➕ 插入小節</button>
+        <button id="ms-btn-delete-bar" type="button" class="btn btn-xs" title="刪除目前小節內容並將後面小節往前遞補">✂️ 刪除遞補</button>
+        <button id="ms-btn-clear-bar" type="button" class="btn btn-xs btn-danger-outline" title="清空目前小節全部記號">🧹 清空小節</button>
+        <button id="ms-btn-exit" type="button" class="btn btn-xs" title="退出 MuseScore 記譜輸入 (N / Esc)">完成</button>
       </div>
     </div>
 
@@ -712,6 +760,18 @@
         <button id="btn-close-project" type="button" class="btn btn-xs">✕</button>
       </div>
       <div class="modal-body-pad">
+        <div class="settings-block">
+          <h4>紙張尺寸（預設 A4，調整小節寬高不更動紙張大小）</h4>
+          <p class="section-hint">選擇紙張規格；若調整各小節格線寬高，小節會在選定紙張範圍內自動重排，不會改變紙張尺寸。</p>
+          <select id="project-paper-size" class="select-compact" style="min-width:220px;">
+            <option value="A4">A4 直式 (210×297mm，預設)</option>
+            <option value="A4-L">A4 橫式 (297×210mm)</option>
+            <option value="A3">A3 直式 (297×420mm)</option>
+            <option value="B4">B4 直式 (250×353mm)</option>
+            <option value="B5">B5 直式 (176×250mm)</option>
+            <option value="Letter">Letter 美規 (8.5×11in)</option>
+          </select>
+        </div>
         <div class="settings-block">
           <h4>本譜樂器配置（勾選此歌曲有編制的樂器）</h4>
           <p class="section-hint">設定後，左側「樂器」面板與小節右鍵選單皆會依此配置顯示 In / Only / Out 快速標籤。</p>

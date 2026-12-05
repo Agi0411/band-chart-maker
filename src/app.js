@@ -39,6 +39,8 @@
     const btnRedo = document.getElementById('btn-redo');
     const chkInnerGrid = document.getElementById('chk-inner-grid');
     const btnGridSizeShortcut = document.getElementById('btn-grid-size-shortcut');
+    const selPaperSize = document.getElementById('sel-paper-size');
+    const projectPaperSize = document.getElementById('project-paper-size');
     const btnZoomOut = document.getElementById('btn-zoom-out');
     const btnZoomIn = document.getElementById('btn-zoom-in');
     const zoomLabel = document.getElementById('zoom-label');
@@ -54,6 +56,23 @@
     const btnPrintPdf = document.getElementById('btn-print-pdf');
 
     const modeButtons = document.querySelectorAll('.mode-btn');
+    const musescoreToolbar = document.getElementById('musescore-toolbar');
+    const msCursorBadge = document.getElementById('ms-cursor-badge');
+    const msTargetSwitch = document.getElementById('ms-target-switch');
+    const msDurationGroup = document.getElementById('ms-duration-group');
+    const msBtnDot = document.getElementById('ms-btn-dot');
+    const msBtnRest = document.getElementById('ms-btn-rest');
+    const msBtnFlat = document.getElementById('ms-btn-flat');
+    const msBtnNat = document.getElementById('ms-btn-nat');
+    const msBtnSharp = document.getElementById('ms-btn-sharp');
+    const msBtnQ = document.getElementById('ms-btn-q');
+    const msBtnW = document.getElementById('ms-btn-w');
+    const msBtnStepPrev = document.getElementById('ms-btn-step-prev');
+    const msBtnStepNext = document.getElementById('ms-btn-step-next');
+    const msBtnInsertBar = document.getElementById('ms-btn-insert-bar');
+    const msBtnDeleteBar = document.getElementById('ms-btn-delete-bar');
+    const msBtnClearBar = document.getElementById('ms-btn-clear-bar');
+    const msBtnExit = document.getElementById('ms-btn-exit');
     const handwritingOptions = document.getElementById('handwriting-options');
     const penColorsEl = document.getElementById('pen-colors');
     const penWidthEl = document.getElementById('pen-width');
@@ -1249,7 +1268,7 @@
       const { layout, left, rowTop } = getBarGeometry(barIdx);
       const pos = BandChart.Editor.resolveNonOverlappingMarkerPos(
         left + 5,
-        rowTop + 5,
+        rowTop + 26,
         text,
         store.getActivePage().elements,
         null,
@@ -1349,7 +1368,7 @@
                 ...page.elements[idx],
                 text: val,
                 x: Math.round((left + 2 + s8 * (barWidth / 8)) * 10) / 10,
-                y: Math.round((rowTop - 10) * 10) / 10,
+                y: Math.round((rowTop + 12) * 10) / 10,
                 chordRhythm: primaryId === null ? (hasRhythmHits ? [...chordRhythmPattern] : null) : null,
               };
               if (primaryId === null) primaryId = existing.id;
@@ -1364,7 +1383,7 @@
               color: '#111827',
               bold: true,
               x: Math.round((left + 2 + s8 * (barWidth / 8)) * 10) / 10,
-              y: Math.round((rowTop - 10) * 10) / 10,
+              y: Math.round((rowTop + 12) * 10) / 10,
               chordRhythm: primaryId === null ? (hasRhythmHits ? [...chordRhythmPattern] : null) : null,
             };
             page.elements.push(created);
@@ -2677,6 +2696,11 @@
               </div>
             </div>
             <button id="rp-grid-reset" type="button" class="btn btn-xs" style="width:100%;">↩ 重設為樣板預設 (4×4)</button>
+            <div class="btn-group" style="justify-content:space-between;margin-top:4px;">
+              <button id="rp-ms-noteinput-btn" type="button" class="btn btn-xs btn-primary">🎼 記譜輸入 (N)</button>
+              <button id="rp-ms-insert-btn" type="button" class="btn btn-xs" title="插入空白小節">➕ 插入</button>
+              <button id="rp-ms-delete-btn" type="button" class="btn btn-xs btn-danger" title="刪除並遞補後面小節">✂️ 遞補</button>
+            </div>
           </div>
 
           <div class="rp-card">
@@ -2712,6 +2736,16 @@
         document.getElementById('rp-h-dec').addEventListener('click', () => adjustGridUnits(selGridScope.value, 'h', -1, targetRange));
         document.getElementById('rp-h-inc').addEventListener('click', () => adjustGridUnits(selGridScope.value, 'h', 1, targetRange));
         document.getElementById('rp-grid-reset').addEventListener('click', () => btnGridReset.click());
+        document.getElementById('rp-ms-noteinput-btn')?.addEventListener('click', () => enterMuseScoreModeAtBar(activeBar, 0));
+        document.getElementById('rp-ms-insert-btn')?.addEventListener('click', () => {
+          store.shiftBarsFromIndex(activeBar, 1);
+          showToast(`已於第 ${activeBar + 1} 小節插入 1 個空白小節`);
+        });
+        document.getElementById('rp-ms-delete-btn')?.addEventListener('click', () => {
+          const span = targetRange ? Math.max(1, targetRange.end - targetRange.start + 1) : 1;
+          store.shiftBarsFromIndex(targetRange ? targetRange.start : activeBar, -span);
+          showToast(`已刪除第 ${(targetRange ? targetRange.start : activeBar) + 1} 小節起 ${span} 小節並遞補`);
+        });
         document.getElementById('rp-focus-chords-btn').addEventListener('click', () => {
           setBottomDockCollapsed(false);
           bottomDockRenderKey = '';
@@ -3315,6 +3349,7 @@
       }
 
       chkInnerGrid.checked = Boolean(state.song.showInnerGrid);
+      if (selPaperSize) selPaperSize.value = state.song.paperSize || 'A4';
       syncDrumKitModeUI();
       selSixteenthStyle.value = state.settings.sixteenthStyle || 'sustained';
       chkPatternNumbers.checked = Boolean(state.settings.showPatternNumbers);
@@ -3331,19 +3366,23 @@
       // Context panels
       const isHW = editor.toolMode === 'pen' || editor.toolMode === 'highlighter' || editor.toolMode === 'eraser';
       const isPlacing = editor.toolMode === 'place';
+      const isNoteInput = editor.toolMode === 'note-input';
       const selectedList = editor.toolMode === 'select' ? editor.getSelectedElements() : [];
       const selected = selectedList.length === 1 ? selectedList[0] : null;
       const hasSelection = selectedList.length > 0;
       const activeBar = editor.selectedBarRange ? editor.selectedBarRange.start : editor.activeBarIndex;
-      const hasBarFocus = !isHW && !isPlacing && !hasSelection && activeBar !== null && activeBar !== undefined;
-      const isBarMode = !isHW && !isPlacing && !hasSelection && (editor.toolMode === 'bar-select' || hasBarFocus);
+      if (activeBar !== null && activeBar !== undefined && !isNoteInput) {
+        msState.barIdx = activeBar;
+      }
+      const hasBarFocus = !isHW && !isPlacing && !isNoteInput && !hasSelection && activeBar !== null && activeBar !== undefined;
+      const isBarMode = !isHW && !isPlacing && !isNoteInput && !hasSelection && (editor.toolMode === 'bar-select' || hasBarFocus);
       const displayBarRange = editor.selectedBarRange || (hasBarFocus ? { start: activeBar, end: activeBar } : null);
 
       handwritingOptions.classList.toggle('hidden', !isHW);
       placingBanner.classList.toggle('hidden', !isPlacing);
       inspectorPanel.classList.toggle('hidden', !hasSelection);
       barSelectPanel.classList.toggle('hidden', !isBarMode);
-      idleTip.classList.toggle('hidden', isHW || isPlacing || hasSelection || isBarMode);
+      idleTip.classList.toggle('hidden', isHW || isPlacing || isNoteInput || hasSelection || isBarMode);
 
       if (isBarMode) {
         const range = displayBarRange;
@@ -3521,6 +3560,8 @@
         });
       }
 
+      renderMuseScoreToolbar();
+
       // Page tabs
       pageTabsEl.innerHTML = '';
       state.pages.forEach((p, idx) => {
@@ -3547,6 +3588,259 @@
     editor.getChordNotation = () => selChordNotation.value;
     editor.onInvalidChord = (bad) => showToast(`「${bad}」不是有效和弦，已自動略過（請輸入如 1、1maj7 或 C、Gm7）`);
     editor.onAccidentalApplied = (prev, next) => showToast(`已將升降記號套用於和弦：${prev} → ${next}`);
+
+    // MuseScore Measure Editing & Step Input State & Controls
+    const msState = {
+      target: 'note', // 'note' | 'rhythm' | 'chord'
+      duration: 'quarter', // 'whole' | 'half' | 'quarter' | 'eighth' | 'sixteenth' | 'thirtysecond'
+      dotted: false,
+      isRest: false,
+      accidental: '',
+      barIdx: 0,
+      step16: 0,
+    };
+
+    const MS_DUR_STEPS = {
+      whole: 16,
+      half: 8,
+      quarter: 4,
+      eighth: 2,
+      sixteenth: 1,
+      thirtysecond: 1,
+    };
+
+    function getMuseScoreSpan16() {
+      const base = MS_DUR_STEPS[msState.duration] || 4;
+      return msState.dotted && base >= 2 ? Math.min(16, Math.round(base * 1.5)) : base;
+    }
+
+    function renderMuseScoreToolbar() {
+      if (!musescoreToolbar) return;
+      const isNoteInput = editor.toolMode === 'note-input';
+      const hasBar = editor.selectedBarRange || (editor.activeBarIndex !== null && editor.activeBarIndex !== undefined);
+      const showTb = isNoteInput || (editor.toolMode === 'bar-select') || Boolean(hasBar && !editor.selectedIds.size);
+      musescoreToolbar.classList.toggle('hidden', !showTb);
+
+      if (msCursorBadge) {
+        const beatNum = Math.floor(msState.step16 / 4) + 1;
+        const subNames = ['正拍', 'e', '&', 'a'];
+        const subLbl = subNames[msState.step16 % 4];
+        msCursorBadge.textContent = `🎼 第 ${msState.barIdx + 1} 小節 · 第 ${beatNum} 拍 (${subLbl})`;
+      }
+      if (msTargetSwitch) {
+        msTargetSwitch.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.target === msState.target));
+      }
+      if (msDurationGroup) {
+        msDurationGroup.querySelectorAll('.ms-dur-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.dur === msState.duration));
+      }
+      msBtnDot?.classList.toggle('is-active', msState.dotted);
+      msBtnRest?.classList.toggle('is-active', msState.isRest);
+      msBtnFlat?.classList.toggle('is-active', msState.accidental === 'b');
+      msBtnNat?.classList.toggle('is-active', msState.accidental === '♮');
+      msBtnSharp?.classList.toggle('is-active', msState.accidental === '#');
+
+      editor.updateMuseScoreCursor(msState.barIdx, msState.step16, getMuseScoreSpan16(), isNoteInput);
+    }
+
+    function enterMuseScoreModeAtBar(barIdx = null, step16 = 0) {
+      const targetBar = barIdx !== null && barIdx !== undefined
+        ? barIdx
+        : editor.activeBarIndex !== null && editor.activeBarIndex !== undefined
+        ? editor.activeBarIndex
+        : editor.startBarIndex || 0;
+      msState.barIdx = Math.max(0, targetBar);
+      msState.step16 = Math.max(0, Math.min(15, Number(step16) || 0));
+      armedKey = null;
+      editor.selectedIds.clear();
+      editor.setToolMode('note-input');
+      showToast(`MuseScore 小節編輯模式已開啟（第 ${msState.barIdx + 1} 小節，按 N 或 Esc 退出）`);
+    }
+
+    function advanceMuseScoreCursor(deltaSteps16) {
+      const layout = BandChart.computePageLayout(store.state.song);
+      const maxBars = Math.max(1, layout.bars.length);
+      let totalStep = msState.barIdx * 16 + msState.step16 + deltaSteps16;
+      if (totalStep < 0) totalStep = 0;
+      if (totalStep >= maxBars * 16) totalStep = maxBars * 16 - 1;
+      msState.barIdx = Math.floor(totalStep / 16);
+      msState.step16 = totalStep % 16;
+      editor.activeBarIndex = msState.barIdx;
+      renderMuseScoreToolbar();
+    }
+
+    function insertMuseScoreAtCursor(pitchDeg = null) {
+      const layout = BandChart.computePageLayout(store.state.song);
+      const barObj = layout.bars[msState.barIdx];
+      if (!barObj) return;
+      const span16 = getMuseScoreSpan16();
+      const beatFrac = (msState.step16 + 0.5) / 16;
+      const x = Math.round((barObj.left + beatFrac * barObj.width) * 10) / 10;
+
+      if (msState.isRest || msState.target === 'rhythm') {
+        if (msState.isRest) {
+          const restMap = {
+            whole: 'whole',
+            half: msState.dotted ? 'half-dot' : 'half',
+            quarter: msState.dotted ? 'quarter-dot' : 'quarter',
+            eighth: msState.dotted ? 'eighth-dot' : 'eighth',
+            sixteenth: 'sixteenth',
+            thirtysecond: 'thirtysecond',
+          };
+          const created = store.addElement({
+            type: 'rest',
+            restId: restMap[msState.duration] || 'quarter',
+            x,
+            y: Math.round((barObj.top + barObj.height * 0.56) * 10) / 10,
+            color: '#111827',
+            scale: 1,
+          });
+          editor.selectedId = created.id;
+        } else {
+          const patMap = {
+            whole: '1',
+            half: '1',
+            quarter: msState.dotted ? '14' : '1',
+            eighth: msState.dotted ? '14' : '13',
+            sixteenth: '1234',
+            thirtysecond: '1234',
+          };
+          const beatIdx = Math.floor(msState.step16 / 4);
+          const beatCenterX = Math.round((barObj.left + (beatIdx + 0.5) * (barObj.width / 4)) * 10) / 10;
+          const created = store.addElement({
+            type: 'sixteenth',
+            patternId: patMap[msState.duration] || '1',
+            x: beatCenterX,
+            y: Math.round((barObj.top + Math.max(36, barObj.height * 0.46)) * 10) / 10,
+            color: '#111827',
+            scale: 1,
+            notationStyle: store.state.settings.sixteenthStyle || 'sustained',
+          });
+          editor.selectedId = created.id;
+        }
+        advanceMuseScoreCursor(span16);
+        return;
+      }
+
+      if (msState.target === 'chord') {
+        const slot8 = Math.max(0, Math.min(7, Math.floor(msState.step16 / 2)));
+        editor.openTopChordSlotEditor(msState.barIdx, slot8);
+        return;
+      }
+
+      if (pitchDeg) {
+        const tok = `${msState.accidental || ''}${pitchDeg}`;
+        const created = store.addElement({
+          type: 'jianpu',
+          text: tok,
+          x,
+          y: Math.round((barObj.top + barObj.height * 0.62) * 10) / 10,
+          color: '#111827',
+          scale: 1,
+        });
+        msState.accidental = '';
+        audio.auditionJianpu(tok, store.state.song.key, selPreviewInst.value);
+        editor.selectedId = created.id;
+        advanceMuseScoreCursor(span16);
+      }
+    }
+
+    editor.onNoteInputClick = (barIdx, step16) => {
+      msState.barIdx = barIdx;
+      msState.step16 = step16;
+      if (msState.target === 'chord') {
+        editor.openTopChordSlotEditor(barIdx, Math.max(0, Math.min(7, Math.floor(step16 / 2))));
+        return;
+      }
+      if (msState.target === 'rhythm' || msState.isRest) {
+        insertMuseScoreAtCursor(null);
+        return;
+      }
+      renderMuseScoreToolbar();
+    };
+
+    if (selPaperSize) {
+      selPaperSize.addEventListener('change', () => {
+        store.setPaperSizeWithReflow(selPaperSize.value);
+        showToast(`紙張大小已設定為 ${BandChart.getPaperSpec(selPaperSize.value).label}`);
+      });
+    }
+
+    if (msTargetSwitch) {
+      msTargetSwitch.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          msState.target = btn.dataset.target || 'note';
+          renderMuseScoreToolbar();
+        });
+      });
+    }
+    if (msDurationGroup) {
+      msDurationGroup.querySelectorAll('.ms-dur-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          msState.duration = btn.dataset.dur || 'quarter';
+          renderMuseScoreToolbar();
+        });
+      });
+    }
+    msBtnDot?.addEventListener('click', () => {
+      msState.dotted = !msState.dotted;
+      renderMuseScoreToolbar();
+    });
+    msBtnRest?.addEventListener('click', () => {
+      msState.isRest = !msState.isRest;
+      renderMuseScoreToolbar();
+    });
+    [
+      [msBtnFlat, 'b'],
+      [msBtnNat, '♮'],
+      [msBtnSharp, '#'],
+    ].forEach(([btn, acc]) => {
+      btn?.addEventListener('click', () => {
+        msState.accidental = msState.accidental === acc ? '' : acc;
+        renderMuseScoreToolbar();
+      });
+    });
+    msBtnQ?.addEventListener('click', () => {
+      const order = ['whole', 'half', 'quarter', 'eighth', 'sixteenth', 'thirtysecond'];
+      const next = order[Math.min(order.length - 1, order.indexOf(msState.duration) + 1)] || 'sixteenth';
+      msState.duration = next;
+      renderMuseScoreToolbar();
+    });
+    msBtnW?.addEventListener('click', () => {
+      const order = ['whole', 'half', 'quarter', 'eighth', 'sixteenth', 'thirtysecond'];
+      const next = order[Math.max(0, order.indexOf(msState.duration) - 1)] || 'quarter';
+      msState.duration = next;
+      renderMuseScoreToolbar();
+    });
+    msBtnStepPrev?.addEventListener('click', () => advanceMuseScoreCursor(-getMuseScoreSpan16()));
+    msBtnStepNext?.addEventListener('click', () => advanceMuseScoreCursor(getMuseScoreSpan16()));
+    msBtnInsertBar?.addEventListener('click', () => {
+      const target = editor.selectedBarRange ? editor.selectedBarRange.start : msState.barIdx;
+      store.shiftBarsFromIndex(target, 1);
+      showToast(`已於第 ${target + 1} 小節插入 1 個空白小節`);
+    });
+    msBtnDeleteBar?.addEventListener('click', () => {
+      const range = editor.selectedBarRange || { start: msState.barIdx, end: msState.barIdx };
+      const count = Math.max(1, range.end - range.start + 1);
+      store.shiftBarsFromIndex(range.start, -count);
+      showToast(`已刪除第 ${range.start + 1} 小節起 ${count} 小節並遞補後續內容`);
+    });
+    msBtnClearBar?.addEventListener('click', () => {
+      const range = editor.selectedBarRange || { start: msState.barIdx, end: msState.barIdx };
+      const layout = BandChart.computePageLayout(store.state.song);
+      const page = store.getActivePage();
+      store.pushHistory();
+      page.elements = page.elements.filter((el) => {
+        if (el.y < BandChart.GRID.top - 34) return true;
+        const idx = BandChart.findNearestBarIndexForCoords(layout, el.x, el.y);
+        return idx < range.start || idx > range.end;
+      });
+      store.notify('elements');
+      showToast(`已清空第 ${range.start + 1}${range.end > range.start ? `～${range.end + 1}` : ''} 小節內容`);
+    });
+    msBtnExit?.addEventListener('click', () => {
+      armedKey = null;
+      editor.setToolMode('select');
+    });
     editor.onStartBarChange = (idx) => {
       btnPlayStart.textContent = `起點: 第${idx + 1}小節`;
     };
@@ -4183,6 +4477,7 @@
         projectLineupGrid.appendChild(lbl);
       });
       chkDefaultWholeRest.checked = store.state.song.defaultWholeRest !== false;
+      if (projectPaperSize) projectPaperSize.value = store.state.song.paperSize || 'A4';
       projectDraftDrumSoundMode = getDrumSoundMode();
       if (projectDrumKitSwitch) {
         projectDrumKitSwitch.querySelectorAll('.seg-btn').forEach((b) => {
@@ -4226,9 +4521,10 @@
       store.setSongLineup(nextLineup);
       store.setSongField('defaultWholeRest', chkDefaultWholeRest.checked);
       store.setSongField('drumSoundMode', projectDraftDrumSoundMode);
+      if (projectPaperSize) store.setPaperSizeWithReflow(projectPaperSize.value);
       syncDrumKitModeUI();
       closeProjectModal();
-      showToast('已更新專案樂器配置、鼓組音色與休止符設定');
+      showToast('已更新專案紙張、樂器配置、鼓組音色與休止符設定');
     });
 
     // Export & Google Drive Backup Modal
@@ -4414,7 +4710,11 @@
     modeButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         armedKey = null;
-        editor.setToolMode(btn.dataset.mode);
+        if (btn.dataset.mode === 'note-input') {
+          enterMuseScoreModeAtBar();
+        } else {
+          editor.setToolMode(btn.dataset.mode);
+        }
       });
     });
 
@@ -4472,7 +4772,7 @@
           return;
         }
 
-        const isNearTopLine = barObj && c.box.cy <= barObj.top + 16;
+        const isNearTopLine = barObj && c.box.cy >= barObj.top - 4 && c.box.cy <= barObj.top + 24;
         const isChord = BandChart.ChordInput?.isValidChordText(text) && text !== '-';
         if (isChord && (isNearTopLine || /[A-G]|maj|m7|sus|dim|aug|\//.test(text))) {
           const norm = BandChart.ChordInput.normalizeChordText(text);
@@ -4480,12 +4780,12 @@
             type: 'chord',
             text: norm,
             x: Math.round(c.x * 10) / 10,
-            y: barObj && isNearTopLine ? Math.round((barObj.top - 10) * 10) / 10 : Math.round(c.y * 10) / 10,
+            y: barObj && isNearTopLine ? Math.round((barObj.top + 12) * 10) / 10 : Math.round(c.y * 10) / 10,
             fontSize: 17,
             color: '#111827',
             bold: true,
           });
-        } else if (/^[1-7]$/.test(text) && barObj && c.box.cy > barObj.top + 16) {
+        } else if (/^[1-7]$/.test(text) && barObj && c.box.cy > barObj.top + 24) {
           newEls.push({
             type: 'jianpu',
             text,
@@ -4904,54 +5204,124 @@
           }
         };
 
-        // MuseScore rhythm / subdivision shortcuts: N, 2..7, 0, ., Q/W, [/]
+        // MuseScore rhythm / measure-editing / note-input shortcuts: N, 2..7, 0, ., Q/W, [/], A..G
         if (lower === 'n') {
           e.preventDefault();
-          if (isPlacingSixteenth || isPlacingRest) {
+          if (editor.toolMode === 'note-input') {
             armedKey = null;
             editor.setToolMode('select');
-            showToast('已退出音符/切分音輸入模式');
+            showToast('已退出 MuseScore 記譜輸入模式');
           } else {
-            applySixteenthPattern('1', 'MuseScore 四分音符輸入模式');
+            enterMuseScoreModeAtBar();
           }
           return;
         }
+        if (editor.toolMode === 'note-input') {
+          const msNoteKeyMap = { c: '1', d: '2', e: '3', f: '4', g: '5', a: '6', b: '7' };
+          if (msNoteKeyMap[lower]) {
+            e.preventDefault();
+            msState.target = 'note';
+            msState.isRest = false;
+            insertMuseScoreAtCursor(msNoteKeyMap[lower]);
+            return;
+          }
+          if (e.key === '1') {
+            e.preventDefault();
+            msState.target = 'note';
+            msState.isRest = false;
+            insertMuseScoreAtCursor('1');
+            return;
+          }
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            advanceMuseScoreCursor((e.key === 'ArrowRight' ? 1 : -1) * getMuseScoreSpan16());
+            return;
+          }
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            e.preventDefault();
+            const layout = BandChart.computePageLayout(store.state.song);
+            const barObj = layout.bars[msState.barIdx];
+            if (barObj) {
+              const cx = barObj.left + ((msState.step16 + 0.5) / 16) * barObj.width;
+              const page = store.getActivePage();
+              const victim = page.elements.find(
+                (el) => (el.type === 'jianpu' || el.type === 'sixteenth' || el.type === 'rest') && Math.abs(el.x - cx) < barObj.width / 8 && el.y >= barObj.top && el.y <= barObj.bottom
+              );
+              if (victim) {
+                store.deleteElement(victim.id);
+              }
+            }
+            return;
+          }
+        }
         if (e.key === '2') {
           e.preventDefault();
-          applyRestKind('thirtysecond', '32分休止符');
+          msState.duration = 'thirtysecond';
+          if (editor.toolMode === 'note-input') {
+            renderMuseScoreToolbar();
+          } else {
+            applyRestKind('thirtysecond', '32分休止符');
+          }
           return;
         }
         if (e.key === '3') {
           e.preventDefault();
-          if (singleSel && singleSel.type === 'rest') applyRestKind('sixteenth', '16分休止符');
+          msState.duration = 'sixteenth';
+          if (editor.toolMode === 'note-input') {
+            if (msState.target === 'rhythm') insertMuseScoreAtCursor(null);
+            else renderMuseScoreToolbar();
+          } else if (singleSel && singleSel.type === 'rest') applyRestKind('sixteenth', '16分休止符');
           else applySixteenthPattern('1234', '16分四連音');
           return;
         }
         if (e.key === '4') {
           e.preventDefault();
-          if (singleSel && singleSel.type === 'rest') applyRestKind('eighth', '8分休止符');
+          msState.duration = 'eighth';
+          if (editor.toolMode === 'note-input') {
+            if (msState.target === 'rhythm') insertMuseScoreAtCursor(null);
+            else renderMuseScoreToolbar();
+          } else if (singleSel && singleSel.type === 'rest') applyRestKind('eighth', '8分休止符');
           else applySixteenthPattern('13', '8分拍點');
           return;
         }
         if (e.key === '5') {
           e.preventDefault();
-          if (singleSel && singleSel.type === 'rest') applyRestKind('quarter', '4分休止符');
+          msState.duration = 'quarter';
+          if (editor.toolMode === 'note-input') {
+            if (msState.target === 'rhythm') insertMuseScoreAtCursor(null);
+            else renderMuseScoreToolbar();
+          } else if (singleSel && singleSel.type === 'rest') applyRestKind('quarter', '4分休止符');
           else applySixteenthPattern('1', '4分正拍');
           return;
         }
         if (e.key === '6') {
           e.preventDefault();
-          applyRestKind('half', '2分休止符');
+          msState.duration = 'half';
+          if (editor.toolMode === 'note-input') {
+            renderMuseScoreToolbar();
+          } else {
+            applyRestKind('half', '2分休止符');
+          }
           return;
         }
         if (e.key === '7') {
           e.preventDefault();
-          applyRestKind('whole', '全休止符');
+          msState.duration = 'whole';
+          if (editor.toolMode === 'note-input') {
+            renderMuseScoreToolbar();
+          } else {
+            applyRestKind('whole', '全休止符');
+          }
           return;
         }
         if (e.key === '0') {
           e.preventDefault();
-          if (singleSel && singleSel.type === 'sixteenth') {
+          if (editor.toolMode === 'note-input') {
+            msState.isRest = true;
+            insertMuseScoreAtCursor(null);
+            msState.isRest = false;
+            renderMuseScoreToolbar();
+          } else if (singleSel && singleSel.type === 'sixteenth') {
             applySixteenthPattern('0', '四分休止');
           } else if (isPlacingSixteenth) {
             applySixteenthPattern('0', '四分休止');
@@ -4962,7 +5332,10 @@
         }
         if (e.key === '.') {
           e.preventDefault();
-          if (singleSel && singleSel.type === 'rest') {
+          if (editor.toolMode === 'note-input') {
+            msState.dotted = !msState.dotted;
+            renderMuseScoreToolbar();
+          } else if (singleSel && singleSel.type === 'rest') {
             const dotToggleMap = {
               half: 'half-dot',
               'half-dot': 'half',
@@ -4985,6 +5358,13 @@
         }
         if (lower === 'q' || lower === 'w') {
           e.preventDefault();
+          if (editor.toolMode === 'note-input') {
+            const order = ['whole', 'half', 'quarter', 'eighth', 'sixteenth', 'thirtysecond'];
+            const idx = order.indexOf(msState.duration);
+            msState.duration = order[Math.max(0, Math.min(order.length - 1, idx + (lower === 'q' ? 1 : -1)))];
+            renderMuseScoreToolbar();
+            return;
+          }
           const dir = lower === 'q' ? 1 : -1; // Q halves duration (denser subdivisions), W doubles duration (wider)
           if (singleSel && singleSel.type === 'rest') {
             const restScale = ['whole', 'half', 'quarter', 'eighth', 'sixteenth', 'thirtysecond'];
