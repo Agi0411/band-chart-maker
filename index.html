@@ -238,11 +238,12 @@
           <button id="btn-grid-h-inc" type="button" class="btn btn-xs" title="增加 1 格小節高度">＋</button>
           <button id="btn-grid-reset" type="button" class="btn btn-xs" title="恢復紙張預設每列小節數與 4 格高度">重設</button>
         </div>
+        <button id="btn-bar-row-break" type="button" class="btn btn-xs" title="於所選小節後斷行跳列，並自動平均列寬 (Enter)">↵ 斷行跳列</button>
         <button id="btn-clear-bar-sel" type="button" class="btn btn-xs">取消選取</button>
       </div>
 
       <div id="idle-tip" class="context-panel idle-tip">
-        <span>💡 提示：點擊小節可調整寬高與編排；按 <code>N</code> 啟動 MuseScore 記譜／小節編輯；雙擊小節頂線下方 8 格可快速輸入和弦。</span>
+        <span>💡 提示：點擊小節可調整寬高、按 <code>Enter</code> 斷行跳列並自動均分列寬；按 <code>N</code> 啟動 MuseScore 記譜輸入。</span>
       </div>
 
       <div class="mode-dock-toggles">
@@ -281,6 +282,7 @@
       <div class="ms-tb-group">
         <button id="ms-btn-step-prev" type="button" class="btn btn-xs" title="游標退後 (←)">◀</button>
         <button id="ms-btn-step-next" type="button" class="btn btn-xs" title="游標前進 (→)">▶</button>
+        <button id="ms-btn-row-break" type="button" class="btn btn-xs" title="於目前小節後斷行跳列並自動平均列寬 (Enter)">↵ 跳列</button>
         <button id="ms-btn-insert-bar" type="button" class="btn btn-xs" title="從目前小節插入 1 空白小節並將後續內容後移 (Ctrl/Cmd+I)">➕ 插入小節</button>
         <button id="ms-btn-delete-bar" type="button" class="btn btn-xs" title="刪除目前小節內容並將後面小節往前遞補">✂️ 刪除遞補</button>
         <button id="ms-btn-clear-bar" type="button" class="btn btn-xs btn-danger-outline" title="清空目前小節全部記號">🧹 清空小節</button>

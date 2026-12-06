@@ -69,6 +69,8 @@
     const msBtnW = document.getElementById('ms-btn-w');
     const msBtnStepPrev = document.getElementById('ms-btn-step-prev');
     const msBtnStepNext = document.getElementById('ms-btn-step-next');
+    const msBtnRowBreak = document.getElementById('ms-btn-row-break');
+    const btnBarRowBreak = document.getElementById('btn-bar-row-break');
     const msBtnInsertBar = document.getElementById('ms-btn-insert-bar');
     const msBtnDeleteBar = document.getElementById('ms-btn-delete-bar');
     const msBtnClearBar = document.getElementById('ms-btn-clear-bar');
@@ -1546,6 +1548,44 @@
       });
     }
 
+    function toggleRowBreakAtBar(barIdx) {
+      const layout = BandChart.computePageLayout(store.state.song);
+      const bObj = layout.bars[barIdx];
+      if (!bObj) return;
+      const rowIdx = bObj.row;
+      const curRowCount = bObj.rowBarsCount || layout.rows[rowIdx]?.barsCount || layout.barsPerRow || 6;
+      const spec = BandChart.getPaperSpec(store.state.song.paperSize || 'A4');
+      const defaultBars = Math.max(
+        1,
+        Math.min(8, Number(store.state.song.gridConfig?.barsPerRow) || spec.barsPerRow || 6)
+      );
+
+      const isLastInRow = bObj.bar === curRowCount - 1;
+      if (isLastInRow && curRowCount !== defaultBars) {
+        store.updateGridConfigWithReflow((cfg) => {
+          if (cfg.rowBarsMap) {
+            delete cfg.rowBarsMap[rowIdx];
+            delete cfg.rowBarsMap[String(rowIdx)];
+          }
+          return cfg;
+        });
+        showToast(`已取消第 ${rowIdx + 1} 列斷行，恢復每列均分 ${defaultBars} 小節`);
+        return;
+      }
+
+      const nextCount = isLastInRow ? curRowCount : Math.max(1, Math.min(8, bObj.bar + 1));
+      if (nextCount === curRowCount) {
+        showToast(`第 ${barIdx + 1} 小節已位於第 ${rowIdx + 1} 列列尾（共 ${curRowCount} 小節自動均分列寬）`);
+        return;
+      }
+      store.updateGridConfigWithReflow((cfg) => {
+        cfg.rowBarsMap = cfg.rowBarsMap || {};
+        cfg.rowBarsMap[rowIdx] = nextCount;
+        return cfg;
+      });
+      showToast(`第 ${barIdx + 1} 小節後已跳列，第 ${rowIdx + 1} 列自動均分為 ${nextCount} 小節寬`);
+    }
+
     function getBarInstrumentStates(barIdx) {
       const geo = getBarGeometry(barIdx);
       const pageEls = store.getActivePage().elements;
@@ -1731,6 +1771,10 @@
         {
           label: `🎛️ 開啟第 ${barIdx + 1} 小節編排彈窗...`,
           onClick: () => openBarHubModal(barIdx),
+        },
+        {
+          label: `↵ 在第 ${barIdx + 1} 小節後斷行跳列 (Enter)`,
+          onClick: () => toggleRowBreakAtBar(barIdx),
         },
         {
           label: `▶ 從第 ${barIdx + 1} 小節開始播放`,
@@ -2805,7 +2849,8 @@
             </div>
             <button id="rp-grid-reset" type="button" class="btn btn-xs" style="width:100%;">↩ 重設為紙張預設 (${specDefaultBars}小節 / 4格)</button>
             <div class="btn-group" style="justify-content:space-between;margin-top:4px;">
-              <button id="rp-ms-noteinput-btn" type="button" class="btn btn-xs btn-primary">🎼 記譜輸入 (N)</button>
+              <button id="rp-ms-noteinput-btn" type="button" class="btn btn-xs btn-primary">🎼 記譜 (N)</button>
+              <button id="rp-ms-rowbreak-btn" type="button" class="btn btn-xs" title="在此小節後斷行跳列，自動平均列寬 (Enter)">↵ 跳列</button>
               <button id="rp-ms-insert-btn" type="button" class="btn btn-xs" title="插入空白小節">➕ 插入</button>
               <button id="rp-ms-delete-btn" type="button" class="btn btn-xs btn-danger" title="刪除並遞補後面小節">✂️ 遞補</button>
             </div>
@@ -2845,6 +2890,7 @@
         document.getElementById('rp-h-inc').addEventListener('click', () => adjustGridUnits(selGridScope.value, 'h', 1, targetRange));
         document.getElementById('rp-grid-reset').addEventListener('click', () => btnGridReset.click());
         document.getElementById('rp-ms-noteinput-btn')?.addEventListener('click', () => enterMuseScoreModeAtBar(activeBar, 0));
+        document.getElementById('rp-ms-rowbreak-btn')?.addEventListener('click', () => toggleRowBreakAtBar(activeBar));
         document.getElementById('rp-ms-insert-btn')?.addEventListener('click', () => {
           store.shiftBarsFromIndex(activeBar, 1);
           showToast(`已於第 ${activeBar + 1} 小節插入 1 個空白小節`);
@@ -3924,6 +3970,11 @@
     });
     msBtnStepPrev?.addEventListener('click', () => advanceMuseScoreCursor(-getMuseScoreSpan16()));
     msBtnStepNext?.addEventListener('click', () => advanceMuseScoreCursor(getMuseScoreSpan16()));
+    msBtnRowBreak?.addEventListener('click', () => toggleRowBreakAtBar(msState.barIdx));
+    btnBarRowBreak?.addEventListener('click', () => {
+      const targetBar = editor.selectedBarRange ? editor.selectedBarRange.end : editor.activeBarIndex ?? editor.startBarIndex ?? 0;
+      toggleRowBreakAtBar(targetBar);
+    });
     msBtnInsertBar?.addEventListener('click', () => {
       const target = editor.selectedBarRange ? editor.selectedBarRange.start : msState.barIdx;
       store.shiftBarsFromIndex(target, 1);
@@ -5573,6 +5624,17 @@
         if (singleSel && singleSel.type === 'jianpu') {
           e.preventDefault();
           editor.openInlineEditExisting(singleSel);
+          return;
+        }
+        const barTarget =
+          editor.toolMode === 'note-input'
+            ? msState.barIdx
+            : editor.selectedBarRange
+            ? editor.selectedBarRange.end
+            : editor.activeBarIndex;
+        if (barTarget !== null && barTarget !== undefined && !anyModalOpen) {
+          e.preventDefault();
+          toggleRowBreakAtBar(barTarget);
         }
       }
     });
