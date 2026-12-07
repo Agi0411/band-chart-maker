@@ -96,8 +96,10 @@
     const penColorsEl = document.getElementById('pen-colors');
     const penWidthEl = document.getElementById('pen-width');
     const btnClearStrokes = document.getElementById('btn-clear-strokes');
+    const chkHwPencilOnly = document.getElementById('chk-hw-pencil-only');
     const chkHwAutoRecognize = document.getElementById('chk-hw-auto-recognize');
     const btnHwRecognizeNow = document.getElementById('btn-hw-recognize-now');
+    const chordSubdivSwitch = document.getElementById('chord-subdiv-switch');
 
     const placingBanner = document.getElementById('placing-banner');
     const placingLabel = document.getElementById('placing-label');
@@ -1328,30 +1330,37 @@
       return 'in';
     }
 
-    function getEighthChordsForBar(barIdx) {
+    function getChordSlotsForBar(barIdx, subdiv = 8) {
       const { left, barWidth } = getBarGeometry(barIdx);
-      const eighthChords = new Array(8).fill('');
-      const eighthEls = new Array(8).fill(null);
+      const count = subdiv === 16 ? 16 : 8;
       const chords = store
         .getActivePage()
         .elements.filter((el) => el.type === 'chord' && isElementInBar(el, barIdx))
         .sort((a, b) => a.x - b.x);
+      const slotEls = new Array(count).fill(null);
+      const slotChords = new Array(count).fill('');
       chords.forEach((el) => {
-        let slot8 = Math.max(0, Math.min(7, Math.floor(((el.x - left) / barWidth) * 8)));
-        while (slot8 < 8 && eighthEls[slot8]) slot8++;
-        if (slot8 < 8) {
-          eighthEls[slot8] = el;
-          eighthChords[slot8] = el.text || '';
+        let slot = Math.max(0, Math.min(count - 1, Math.floor(((el.x - left) / barWidth) * count)));
+        while (slot < count && slotEls[slot]) slot++;
+        if (slot < count) {
+          slotEls[slot] = el;
+          slotChords[slot] = el.text || '';
         }
       });
-      return { eighthChords, eighthEls, allChordEls: chords };
+      return { slotChords, slotEls, allChordEls: chords };
     }
 
-    function commitChordRhythmModalChords(barIdx, chordRhythmPattern = null, valuesOverride = null, recordHistory = true) {
+    function getEighthChordsForBar(barIdx) {
+      const { slotChords, slotEls, allChordEls } = getChordSlotsForBar(barIdx, 8);
+      return { eighthChords: slotChords, eighthEls: slotEls, allChordEls };
+    }
+
+    function commitChordRhythmModalChords(barIdx, chordRhythmPattern = null, valuesOverride = null, recordHistory = true, subdiv = 8) {
+      const count = subdiv === 16 ? 16 : 8;
       const { left, rowTop, barWidth } = getBarGeometry(barIdx);
-      const { eighthEls, allChordEls } = getEighthChordsForBar(barIdx);
+      const { slotEls, allChordEls } = getChordSlotsForBar(barIdx, count);
       const values = (Array.isArray(valuesOverride)
-        ? valuesOverride.slice(0, 8).map((v) => String(v || '').trim())
+        ? valuesOverride.slice(0, count).map((v) => String(v || '').trim())
         : crChordInputs.map((inp) => (inp ? inp.value.trim() : ''))
       ).map((v) => {
         if (!v) return '';
@@ -1369,17 +1378,17 @@
       const createdOrKeptIds = [];
       let primaryId = null;
 
-      // Clear any extra chords beyond the 8 slots cleanly, then sync 8 slots
-      const slotIds = new Set(eighthEls.filter(Boolean).map((e) => e.id));
+      // Clear any extra chords beyond the target subdivision slots cleanly, then sync slots
+      const slotIds = new Set(slotEls.filter(Boolean).map((e) => e.id));
       allChordEls.forEach((c) => {
         if (!slotIds.has(c.id)) {
           page.elements = page.elements.filter((el) => el.id !== c.id);
         }
       });
 
-      for (let s8 = 0; s8 < 8; s8++) {
-        const val = values[s8];
-        const existing = eighthEls[s8];
+      for (let s = 0; s < count; s++) {
+        const val = values[s];
+        const existing = slotEls[s];
         if (val) {
           if (existing) {
             const idx = page.elements.findIndex((x) => x.id === existing.id);
@@ -1387,7 +1396,7 @@
               page.elements[idx] = {
                 ...page.elements[idx],
                 text: val,
-                x: Math.round((left + 2 + s8 * (barWidth / 8)) * 10) / 10,
+                x: Math.round((left + 2 + s * (barWidth / count)) * 10) / 10,
                 y: Math.round((rowTop + 12) * 10) / 10,
                 chordRhythm: primaryId === null ? (hasRhythmHits ? [...chordRhythmPattern] : null) : null,
               };
@@ -1402,7 +1411,7 @@
               fontSize: 17,
               color: '#111827',
               bold: true,
-              x: Math.round((left + 2 + s8 * (barWidth / 8)) * 10) / 10,
+              x: Math.round((left + 2 + s * (barWidth / count)) * 10) / 10,
               y: Math.round((rowTop + 12) * 10) / 10,
               chordRhythm: primaryId === null ? (hasRhythmHits ? [...chordRhythmPattern] : null) : null,
             };
@@ -3385,7 +3394,8 @@
       }
 
       if (activeBar !== null && activeBar !== undefined) {
-        const { eighthChords, allChordEls } = getEighthChordsForBar(activeBar);
+        const chordSubdiv = store.state.settings.chordGridSubdiv === 16 ? 16 : 8;
+        const { slotChords, allChordEls } = getChordSlotsForBar(activeBar, chordSubdiv);
         const owner = allChordEls.find((c) => Array.isArray(c.chordRhythm) && c.chordRhythm.some(Boolean));
         const currentRhythm = owner ? normalizeTo32(owner.chordRhythm, false) : applyChordRhythmPreset('quarters');
         const hasSavedCustomRhythm = Boolean(owner);
@@ -3395,18 +3405,23 @@
           dockSelectedChordSlot = 0;
           dockChordSplit32 = owner ? deriveSplit32FromPattern(currentRhythm) : createDefaultSplit32();
         }
+        dockSelectedChordSlot = Math.max(0, Math.min(chordSubdiv - 1, dockSelectedChordSlot));
 
-        // Preserve input focus while editing the 8th-note chord boxes in this same bar
-        if (activeEl && activeEl.classList.contains('dock-cr-chord-input') && bottomDockRenderKey === `bar:${activeBar}`) {
+        // Preserve input focus while editing the chord boxes in this same bar
+        if (activeEl && activeEl.classList.contains('dock-cr-chord-input') && bottomDockRenderKey === `bar:${activeBar}:${chordSubdiv}`) {
           return;
         }
 
         bottomDockTitle.textContent = `🎹 第 ${activeBar + 1} 小節 — 和弦與編排`;
         bottomDockSubtitle.textContent = IS_IPAD
-          ? '點拍點後直接點下方級數按鈕即可填入（免跳虛擬鍵盤）'
-          : '8 分音符拍點和弦 ＋ 16/32 分節奏打點即時同步到譜面';
+          ? `目前為 ${chordSubdiv} 分拍點格線：點拍點後直接點下方級數即可填入`
+          : `${chordSubdiv} 分音符拍點和弦 ＋ 16/32 分節奏打點即時同步到譜面`;
 
         bottomDockToolbar.innerHTML = `
+          <div id="dock-subdiv-switch" class="segmented-mini" title="切換 8 分或 16 分切分拍點位置">
+            <button type="button" class="seg-btn ${chordSubdiv === 8 ? 'is-active' : ''}" data-subdiv="8">8分拍</button>
+            <button type="button" class="seg-btn ${chordSubdiv === 16 ? 'is-active' : ''}" data-subdiv="16">16分切分</button>
+          </div>
           ${IS_IPAD ? `<button type="button" id="dock-ipad-row-break" class="btn btn-xs">↵ 跳列</button><button type="button" id="dock-ipad-copy-bar" class="btn btn-xs">📋 複製</button><button type="button" id="dock-ipad-paste-bar" class="btn btn-xs" ${barClipboard ? '' : 'disabled'}>📌 貼上</button><button type="button" id="dock-ipad-hub-btn" class="btn btn-xs btn-primary">🎛️ 本小節樂器/鼓組</button>` : ''}
           <button type="button" class="btn btn-xs dock-cr-preset" data-preset="quarters">四分拍點</button>
           <button type="button" class="btn btn-xs dock-cr-preset" data-preset="eighths">八分拍點</button>
@@ -3415,11 +3430,14 @@
           ${IS_IPAD ? '' : '<button type="button" id="dock-cr-preview" class="btn btn-xs btn-primary">▶ 試聽此小節和弦</button>'}
         `;
 
-        const slotLabels = ['1', '&', '2', '&', '3', '&', '4', '&'];
+        const slotLabels =
+          chordSubdiv === 16
+            ? ['1', 'e', '&', 'a', '2', 'e', '&', 'a', '3', 'e', '&', 'a', '4', 'e', '&', 'a']
+            : ['1', '&', '2', '&', '3', '&', '4', '&'];
         const stripCellsHtml = slotLabels
           .map(
             (lbl, idx) =>
-              `<label class="cr-chord-cell ${IS_IPAD && idx === dockSelectedChordSlot ? 'is-selected-slot' : ''}" data-slot-idx="${idx}"><span>${lbl}</span><input class="dock-cr-chord-input" data-idx="${idx}" type="text" value="${escapeHTML(eighthChords[idx] || '')}" placeholder="和弦" /></label>`
+              `<label class="cr-chord-cell ${IS_IPAD && idx === dockSelectedChordSlot ? 'is-selected-slot' : ''}" data-slot-idx="${idx}"><span>${lbl}</span><input class="dock-cr-chord-input" data-idx="${idx}" type="text" value="${escapeHTML(slotChords[idx] || '')}" placeholder="和弦" /></label>`
           )
           .join('');
 
@@ -3458,12 +3476,20 @@
         bottomDockBody.innerHTML = `
           ${ipadQuickPadHtml}
           <div class="cr-chords-strip">
-            <div class="cr-chords-label">小節頂端 8 分音符拍點和弦（${IS_IPAD ? '點格子選拍點，再點上方按鈕或直接輸入' : '直接輸入即時套用'}）：</div>
-            <div class="cr-chords-grid">${stripCellsHtml}</div>
+            <div class="cr-chords-label">小節頂端 ${chordSubdiv} 分音符拍點和弦（${IS_IPAD ? '點格子選拍點或切分位置，再點上方按鈕' : '直接輸入即時套用'}）：</div>
+            <div class="cr-chords-grid ${chordSubdiv === 16 ? 'is-subdiv-16' : ''}">${stripCellsHtml}</div>
           </div>
           <div id="dock-cr-grid-wrap">${buildSingleTrackGridHTML('和弦彈奏點', '刷弦 / 切分打點', currentRhythm, dockChordSplit32)}</div>
         `;
-        bottomDockRenderKey = `bar:${activeBar}`;
+        bottomDockRenderKey = `bar:${activeBar}:${chordSubdiv}`;
+
+        document.getElementById('dock-subdiv-switch')?.querySelectorAll('.seg-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const nextSub = Number(btn.dataset.subdiv) === 16 ? 16 : 8;
+            BandChart._chordGridSubdiv = nextSub;
+            store.setSetting('chordGridSubdiv', nextSub);
+          });
+        });
 
         const chordInputEls = Array.from(bottomDockBody.querySelectorAll('.dock-cr-chord-input'));
         const readChordInputs = () =>
@@ -3476,7 +3502,7 @@
 
         if (IS_IPAD) {
           const syncPadSlotHighlight = (idx) => {
-            dockSelectedChordSlot = Math.max(0, Math.min(7, idx));
+            dockSelectedChordSlot = Math.max(0, Math.min(chordSubdiv - 1, idx));
             bottomDockBody.querySelectorAll('.cr-chord-cell').forEach((cell) => {
               cell.classList.toggle('is-selected-slot', Number(cell.dataset.slotIdx) === dockSelectedChordSlot);
             });
@@ -3502,9 +3528,9 @@
               if (!inp) return;
               store.pushHistory();
               inp.value = btn.dataset.ipadChord;
-              commitChordRhythmModalChords(activeBar, hasSavedCustomRhythm ? currentRhythm : null, readChordInputs(), false);
-              // Advance to next downbeat (or next slot if on &), wrapping cleanly
-              const nextIdx = targetIdx % 2 === 0 ? (targetIdx + 2 < 8 ? targetIdx + 2 : 0) : (targetIdx + 1) % 8;
+              commitChordRhythmModalChords(activeBar, hasSavedCustomRhythm ? currentRhythm : null, readChordInputs(), false, chordSubdiv);
+              const stepAdv = chordSubdiv === 16 ? 1 : (targetIdx % 2 === 0 ? 2 : 1);
+              const nextIdx = (targetIdx + stepAdv) % chordSubdiv;
               syncPadSlotHighlight(nextIdx);
             });
           });
@@ -3515,17 +3541,16 @@
               if (!inp) return;
               store.pushHistory();
               inp.value = '';
-              commitChordRhythmModalChords(activeBar, hasSavedCustomRhythm ? currentRhythm : null, readChordInputs(), false);
+              commitChordRhythmModalChords(activeBar, hasSavedCustomRhythm ? currentRhythm : null, readChordInputs(), false, chordSubdiv);
             });
           });
 
           bottomDockBody.querySelectorAll('[data-ipad-mod]').forEach((btn) => {
             btn.addEventListener('click', () => {
-              // Apply modifier to current slot if non-empty, else previous filled slot
               let targetIdx = dockSelectedChordSlot;
               if (!chordInputEls[targetIdx]?.value.trim()) {
-                for (let back = 1; back <= 7; back++) {
-                  const cand = (dockSelectedChordSlot - back + 8) % 8;
+                for (let back = 1; back < chordSubdiv; back++) {
+                  const cand = (dockSelectedChordSlot - back + chordSubdiv) % chordSubdiv;
                   if (chordInputEls[cand]?.value.trim()) {
                     targetIdx = cand;
                     break;
@@ -3557,7 +3582,7 @@
               }
               store.pushHistory();
               inp.value = nextVal;
-              commitChordRhythmModalChords(activeBar, hasSavedCustomRhythm ? currentRhythm : null, readChordInputs(), false);
+              commitChordRhythmModalChords(activeBar, hasSavedCustomRhythm ? currentRhythm : null, readChordInputs(), false, chordSubdiv);
             });
           });
 
@@ -3584,7 +3609,7 @@
               store.pushHistory();
               typedHistoryPushed = true;
             }
-            commitChordRhythmModalChords(activeBar, hasSavedCustomRhythm ? currentRhythm : null, readChordInputs(), false);
+            commitChordRhythmModalChords(activeBar, hasSavedCustomRhythm ? currentRhythm : null, readChordInputs(), false, chordSubdiv);
           };
 
           BandChart.ChordUI?.attachChordAutocomplete(inp, {
@@ -3614,12 +3639,12 @@
           btn.addEventListener('click', () => {
             dockChordSplit32 = createDefaultSplit32();
             const nextPat = applyChordRhythmPreset(btn.dataset.preset);
-            commitChordRhythmModalChords(activeBar, nextPat, readChordInputs(), true);
+            commitChordRhythmModalChords(activeBar, nextPat, readChordInputs(), true, chordSubdiv);
           });
         });
         document.getElementById('dock-cr-clear').addEventListener('click', () => {
           dockChordSplit32 = createDefaultSplit32();
-          commitChordRhythmModalChords(activeBar, null, readChordInputs(), true);
+          commitChordRhythmModalChords(activeBar, null, readChordInputs(), true, chordSubdiv);
           showToast('已清除自訂和弦拍點節奏');
         });
         document.getElementById('dock-cr-preview')?.addEventListener('click', () => {
@@ -3646,7 +3671,7 @@
           const nextPat = [...currentRhythm];
           nextPat[step] = !nextPat[step];
           const anyHit = nextPat.some(Boolean);
-          commitChordRhythmModalChords(activeBar, anyHit ? nextPat : null, readChordInputs(), true);
+          commitChordRhythmModalChords(activeBar, anyHit ? nextPat : null, readChordInputs(), true, chordSubdiv);
         });
         return;
       }
@@ -3677,6 +3702,16 @@
       }
 
       chkInnerGrid.checked = Boolean(state.song.showInnerGrid);
+      const chordSubdiv = state.settings.chordGridSubdiv === 16 ? 16 : 8;
+      BandChart._chordGridSubdiv = chordSubdiv;
+      if (chordSubdivSwitch) {
+        chordSubdivSwitch.querySelectorAll('.seg-btn').forEach((b) => {
+          b.classList.toggle('is-active', Number(b.dataset.subdiv) === chordSubdiv);
+        });
+      }
+      if (chkHwPencilOnly) {
+        chkHwPencilOnly.checked = Boolean(handwriting.pencilOnly);
+      }
       if (selPaperSize) selPaperSize.value = state.song.paperSize || 'A4';
       syncDrumKitModeUI();
       selSixteenthStyle.value = state.settings.sixteenthStyle || 'sustained';
@@ -5124,6 +5159,27 @@
     chkInnerGrid.addEventListener('change', (e) => {
       store.setSongField('showInnerGrid', e.target.checked);
     });
+    if (chordSubdivSwitch) {
+      chordSubdivSwitch.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextSub = Number(btn.dataset.subdiv) === 16 ? 16 : 8;
+          BandChart._chordGridSubdiv = nextSub;
+          store.setSetting('chordGridSubdiv', nextSub);
+          showToast(nextSub === 16 ? '已切換為 16 分切分拍點（可直接點選切分音輸入和弦）' : '已切換為 8 分拍點輔助線');
+        });
+      });
+    }
+    if (chkHwPencilOnly) {
+      chkHwPencilOnly.checked = Boolean(handwriting.pencilOnly);
+      chkHwPencilOnly.addEventListener('change', () => {
+        handwriting.setPencilOnly(chkHwPencilOnly.checked);
+        showToast(
+          chkHwPencilOnly.checked
+            ? '已鎖定觸控：僅接受 Apple Pencil 輸入（手指仍可滑動／縮放）'
+            : '已解除觸控鎖定：手指與 Apple Pencil 皆可手寫'
+        );
+      });
+    }
 
     btnZoomOut.addEventListener('click', () => {
       editor.setZoom(Math.round((editor.zoom - 0.1) * 10) / 10);

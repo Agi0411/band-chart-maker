@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="團譜製譜 iPad" />
@@ -55,6 +55,10 @@
           <input id="chk-inner-grid" type="checkbox" checked />
           <span>格線</span>
         </label>
+        <div id="chord-subdiv-switch" class="segmented-mini" role="group" aria-label="拍點輔助線切分" title="切換拍點輔助線與和弦點擊切分精度（8分拍 / 16分切分）">
+          <button type="button" class="seg-btn is-active" data-subdiv="8">8分拍</button>
+          <button type="button" class="seg-btn" data-subdiv="16">16分切分</button>
+        </div>
         <button id="btn-grid-size-shortcut" type="button" class="btn btn-sm" title="調整每列小節數與高度">📐 尺寸</button>
         <select id="sel-paper-size" class="select-compact" aria-label="紙張大小">
           <option value="A4">A4</option>
@@ -98,6 +102,10 @@
             <option value="4">粗</option>
             <option value="6">特粗</option>
           </select>
+        </label>
+        <label class="toggle-chip small" title="鎖定手指觸控，僅接受 Apple Pencil 筆跡輸入（手指仍可滑動／縮放譜面）">
+          <input id="chk-hw-pencil-only" type="checkbox" checked />
+          <span>✒️ 僅限 Apple Pencil</span>
         </label>
         <label class="toggle-chip small">
           <input id="chk-hw-auto-recognize" type="checkbox" checked />

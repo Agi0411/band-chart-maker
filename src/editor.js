@@ -129,18 +129,23 @@
         const instX = Math.max(barLeft + 4, Math.min(barObj.right - 26, cx));
         return { x: Math.round(instX * 10) / 10, y: Math.round(instY * 10) / 10 };
       }
-      case 'chord':
-        return { x: Math.round(eighthStartX * 10) / 10, y: rowTop + 12 };
+      case 'chord': {
+        const chordSub = BandChart._chordGridSubdiv === 16 ? 16 : 8;
+        const cSlotW = barObj.width / chordSub;
+        const cSlot = Math.max(0, Math.min(chordSub - 1, Math.floor((cx - barLeft) / cSlotW)));
+        return { x: Math.round((barLeft + cSlot * cSlotW + 2) * 10) / 10, y: rowTop + 12 };
+      }
       default:
         return { x: cx, y: cy };
     }
   }
 
-  function renderTemplateSVG(showInnerGrid, song = null, layoutInput = null, includeScreenHelpers = true) {
+  function renderTemplateSVG(showInnerGrid, song = null, layoutInput = null, includeScreenHelpers = true, chordSubdiv = 8) {
     const G = BandChart.GRID;
     const layout = layoutInput || BandChart.computePageLayout(song);
     const W = layout.pageWidth;
     const H = layout.pageHeight;
+    const subdiv = chordSubdiv === 16 ? 16 : 8;
 
     let gridLines = '';
     for (let r = 0; r < layout.rows.length; r++) {
@@ -152,17 +157,43 @@
       }
 
       if (includeScreenHelpers) {
-        // Inside top-edge 8 eighth-note chord slot boxes (below top line)
+        // Semi-transparent 8th-note (or switchable 16th-note syncopation) beat helper lines
         let stripHtml = `<g class="no-print chord-top-strip">`;
-        stripHtml += `<line x1="${rowObj.left}" y1="${yTop + 20}" x2="${rowObj.right}" y2="${yTop + 20}" stroke="#e2e8f0" stroke-width="0.8" stroke-dasharray="2 2"/>`;
+        stripHtml += `<line x1="${rowObj.left}" y1="${yTop + 20}" x2="${rowObj.right}" y2="${yTop + 20}" stroke="rgba(86, 69, 212, 0.22)" stroke-width="0.8" stroke-dasharray="2 2"/>`;
+        const subLabels8 = ['1', '&', '2', '&', '3', '&', '4', '&'];
+        const subLabels16 = ['1', 'e', '&', 'a', '2', 'e', '&', 'a', '3', 'e', '&', 'a', '4', 'e', '&', 'a'];
         for (let b = 0; b < rowObj.bars.length; b++) {
           const barObj = rowObj.bars[b];
-          const slotW = barObj.width / 8;
-          for (let sc = 0; sc <= 8; sc++) {
+          const slotW = barObj.width / subdiv;
+          for (let sc = 0; sc <= subdiv; sc++) {
             const sx = barObj.left + sc * slotW;
-            const isMain = sc === 0 || sc === 8;
-            const isBeat = sc % 2 === 0;
-            stripHtml += `<line x1="${sx}" y1="${yTop}" x2="${sx}" y2="${yTop + 20}" stroke="${isMain ? '#cbd5e1' : isBeat ? '#cbd5e1' : '#e2e8f0'}" stroke-width="${isBeat ? '0.9' : '0.75'}" ${isBeat ? '' : 'stroke-dasharray="2 2"'}/>`;
+            const isMain = sc === 0 || sc === subdiv;
+            const stepPerBeat = subdiv / 4;
+            const isBeat = sc % stepPerBeat === 0;
+            const isEighth = subdiv === 16 && sc % 2 === 0;
+            if (!isMain) {
+              if (isBeat) {
+                // Quarter-beat semi-transparent guide across entire measure height
+                stripHtml += `<line x1="${sx}" y1="${yTop}" x2="${sx}" y2="${barObj.bottom}" stroke="rgba(86, 69, 212, 0.2)" stroke-width="0.9"/>`;
+              } else if (subdiv === 8 || isEighth) {
+                // 8th-note (&) semi-transparent dashed helper line across entire measure height
+                stripHtml += `<line x1="${sx}" y1="${yTop}" x2="${sx}" y2="${barObj.bottom}" stroke="rgba(86, 69, 212, 0.22)" stroke-width="0.85" stroke-dasharray="3 3"/>`;
+              } else {
+                // 16th-note syncopation (e / a) semi-transparent helper line across entire measure height
+                stripHtml += `<line x1="${sx}" y1="${yTop}" x2="${sx}" y2="${barObj.bottom}" stroke="rgba(0, 117, 222, 0.24)" stroke-width="0.75" stroke-dasharray="1.5 2.5"/>`;
+              }
+            }
+            if (sc < subdiv) {
+              const lbl = subdiv === 16 ? subLabels16[sc] : subLabels8[sc];
+              const lblFill = isBeat
+                ? 'rgba(86, 69, 212, 0.45)'
+                : isEighth || subdiv === 8
+                ? 'rgba(86, 69, 212, 0.34)'
+                : 'rgba(0, 117, 222, 0.42)';
+              if (subdiv === 8 || barObj.width >= 100 || sc % 2 === 0 || sc % 2 === 1) {
+                stripHtml += `<text x="${sx + 2.5}" y="${yTop + 8}" font-size="${subdiv === 16 ? '6' : '7'}" font-family="ui-monospace, monospace" font-weight="600" fill="${lblFill}">${lbl}</text>`;
+              }
+            }
           }
         }
         stripHtml += '</g>';
@@ -786,8 +817,38 @@
 
       const stage = this.container.closest('.sheet-stage');
       if (stage) {
+        // Prevent browser UI zoom outside the sheet stage on iPad / Safari
+        if (!document.body.dataset.uiZoomBlocked) {
+          document.body.dataset.uiZoomBlocked = '1';
+          ['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
+            document.addEventListener(
+              evt,
+              (ev) => {
+                if (!ev.target || !ev.target.closest('.sheet-stage')) {
+                  ev.preventDefault();
+                }
+              },
+              { passive: false }
+            );
+          });
+        }
+        let stageTapTime = 0;
+        let stageTapX = 0;
+        let stageTapY = 0;
         stage.addEventListener('pointerdown', (e) => {
           if (this.pinchState || (e.pointerType === 'touch' && Date.now() < this.pinchCooldownUntil)) return;
+          if (e.pointerType === 'touch' && e.target === stage) {
+            const now = Date.now();
+            if (now - stageTapTime < 340 && Math.hypot(e.clientX - stageTapX, e.clientY - stageTapY) < 28) {
+              stageTapTime = 0;
+              e.preventDefault();
+              this.toggleDoubleTapZoom(e.clientX, e.clientY);
+              return;
+            }
+            stageTapTime = now;
+            stageTapX = e.clientX;
+            stageTapY = e.clientY;
+          }
           const isBackdrop = e.target === stage || e.target === this.container;
           if (isBackdrop || this.toolMode === 'pan' || e.button === 1) {
             if (e.pointerType === 'touch' && !isBackdrop && this.toolMode !== 'pan') return;
@@ -1060,6 +1121,27 @@
       stage.scrollTop += rectAfter.top + sheetY * this.zoom - clientY;
     }
 
+    toggleDoubleTapZoom(clientX, clientY) {
+      const stage = this.container.closest('.sheet-stage');
+      if (!stage) return;
+      const pageW = (this.layout && this.layout.pageWidth) || BandChart.PAGE_WIDTH;
+      const availW = Math.max(300, stage.clientWidth - (BandChart.IS_IPAD ? 28 : 48));
+      const fitZoom = Math.max(0.5, Math.min(1.1, Math.floor((availW / pageW) * 20) / 20));
+      if (this.zoom < fitZoom + 0.18) {
+        const targetZoom = Math.min(2.2, Math.max(1.5, Math.round(fitZoom * 1.65 * 20) / 20));
+        this.setZoomAtPoint(targetZoom, clientX, clientY);
+      } else {
+        this.setZoomAtPoint(fitZoom, clientX, clientY);
+        requestAnimationFrame(() => {
+          stage.scrollLeft = Math.max(0, (stage.scrollWidth - stage.clientWidth) / 2);
+        });
+      }
+    }
+
+    getChordGridSubdiv() {
+      return this.store?.state?.settings?.chordGridSubdiv === 16 ? 16 : 8;
+    }
+
     setToolMode(mode, placingTemplate = null) {
       this.toolMode = mode;
       this.placingTemplate = mode === 'place' ? placingTemplate : null;
@@ -1128,6 +1210,22 @@
     }
 
     onSheetPointerMove(e) {
+      if (this.toolMode === 'text') {
+        const pt = this.getSheetCoords(e.clientX, e.clientY);
+        const slot = this.getTopChordSlotAtCoords(pt.x, pt.y, true);
+        if (slot) {
+          const slotW = slot.barObj.width / slot.subdiv;
+          const slotX = slot.barObj.left + slot.slot * slotW;
+          const lblList =
+            slot.subdiv === 16
+              ? ['1', 'e', '&', 'a', '2', 'e', '&', 'a', '3', 'e', '&', 'a', '4', 'e', '&', 'a']
+              : ['1', '&', '2', '&', '3', '&', '4', '&'];
+          this.ghostLayer.innerHTML = `<div class="chord-slot-hover-guide" style="left:${slotX}px;top:${slot.barObj.top}px;width:${slotW}px;height:${slot.barObj.height}px"><span>${lblList[slot.slot]}</span></div>`;
+        } else {
+          this.clearGhost();
+        }
+        return;
+      }
       if (this.toolMode !== 'place' || !this.placingTemplate) {
         this.clearGhost();
         return;
@@ -1190,6 +1288,9 @@
       }
 
       if (this.toolMode === 'pen' || this.toolMode === 'highlighter' || this.toolMode === 'eraser') {
+        if (e.pointerType === 'touch' && this.handwriting?.pencilOnly) {
+          this.touchStartPt = { x: e.clientX, y: e.clientY, sheetPt: this.getSheetCoords(e.clientX, e.clientY), target: e.target };
+        }
         return;
       }
 
@@ -1332,9 +1433,9 @@
       if (this.toolMode === 'text') {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         e.preventDefault();
-        const topSlot = this.getTopChordSlotAtCoords(pt.x, pt.y);
+        const topSlot = this.getTopChordSlotAtCoords(pt.x, pt.y, true);
         if (topSlot) {
-          this.openTopChordSlotEditor(topSlot.barIdx, topSlot.slot8);
+          this.openTopChordSlotEditor(topSlot.barIdx, topSlot.slot, topSlot.subdiv);
         } else {
           const snapped = e.shiftKey ? pt : snapPointForType(pt.x, pt.y, 'chord', null, layout);
           this.openInlineChordEditor(snapped.x, snapped.y);
@@ -1609,21 +1710,34 @@
         this.touchLongPressTimer = null;
       }
 
-      if (e && e.pointerType === 'touch' && this.toolMode === 'select' && this.touchStartPt && !this.dragState?.moved) {
+      const isTouchSelectOrPencilLock =
+        e &&
+        e.pointerType === 'touch' &&
+        this.touchStartPt &&
+        !this.dragState?.moved &&
+        (this.toolMode === 'select' || (['pen', 'highlighter', 'eraser'].includes(this.toolMode) && this.handwriting?.pencilOnly));
+
+      if (isTouchSelectOrPencilLock) {
         const dist = Math.hypot(e.clientX - this.touchStartPt.x, e.clientY - this.touchStartPt.y);
         if (dist < 10) {
           const now = Date.now();
           const prev = this.lastTouchTap;
           if (now - prev.time < 340 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 28) {
             this.lastTouchTap = { time: 0, x: 0, y: 0 };
-            this.onSheetDoubleClick({
-              clientX: e.clientX,
-              clientY: e.clientY,
-              target: this.touchStartPt.target,
-            });
+            const hitEl = this.touchStartPt.target.closest('.chart-element');
+            if (this.toolMode === 'select' && hitEl) {
+              this.onSheetDoubleClick({
+                clientX: e.clientX,
+                clientY: e.clientY,
+                target: this.touchStartPt.target,
+              });
+            } else {
+              // Double-tap on empty sheet / measure zooms the sheet page cleanly!
+              this.toggleDoubleTapZoom(e.clientX, e.clientY);
+            }
           } else {
             this.lastTouchTap = { time: now, x: e.clientX, y: e.clientY };
-            if (!this.touchStartPt.target.closest('.chart-element')) {
+            if (this.toolMode === 'select' && !this.touchStartPt.target.closest('.chart-element')) {
               const barIdx = this.getBarIndexAtCoords(this.touchStartPt.sheetPt.x, this.touchStartPt.sheetPt.y);
               if (barIdx !== null) {
                 this.selectedBarRange = null;
@@ -1696,18 +1810,24 @@
       }
     }
 
-    getTopChordSlotAtCoords(x, y) {
+    getTopChordSlotAtCoords(x, y, allowFullBarHeight = false) {
       const layout = this.layout || BandChart.computePageLayout(this.store.state.song);
+      const subdiv = this.getChordGridSubdiv();
       for (const rowObj of layout.rows) {
-        if (y >= rowObj.top - 2 && y <= rowObj.top + 22) {
+        const minY = rowObj.top - 4;
+        const maxY = allowFullBarHeight ? rowObj.top + rowObj.height + 2 : rowObj.top + 22;
+        if (y >= minY && y <= maxY) {
           for (const barObj of rowObj.bars) {
             if (x >= barObj.left - 2 && x <= barObj.right + 2) {
-              const slot8 = Math.max(0, Math.min(7, Math.floor(((x - barObj.left) / barObj.width) * 8)));
+              const slot = Math.max(0, Math.min(subdiv - 1, Math.floor(((x - barObj.left) / barObj.width) * subdiv)));
+              const slot8 = subdiv === 16 ? Math.floor(slot / 2) : slot;
               return {
                 barIdx: barObj.index,
+                slot,
                 slot8,
+                subdiv,
                 barObj,
-                x: Math.round((barObj.left + 2 + slot8 * (barObj.width / 8)) * 10) / 10,
+                x: Math.round((barObj.left + 2 + slot * (barObj.width / subdiv)) * 10) / 10,
                 y: Math.round((rowObj.top + 12) * 10) / 10,
               };
             }
@@ -1717,28 +1837,35 @@
       return null;
     }
 
-    openTopChordSlotEditor(barIdx, slot8) {
+    openTopChordSlotEditor(barIdx, slotIdx, subdivInput = null) {
       this.closeInlineEditor(true);
       const layout = this.layout || BandChart.computePageLayout(this.store.state.song);
       const barObj = layout.bars[Math.max(0, Math.min(layout.bars.length - 1, barIdx))];
       if (!barObj) return;
-      const clampedSlot = Math.max(0, Math.min(7, slot8));
-      const slotW = barObj.width / 8;
+      const subdiv = subdivInput === 16 ? 16 : subdivInput === 8 ? 8 : this.getChordGridSubdiv();
+      const clampedSlot = Math.max(0, Math.min(subdiv - 1, Number(slotIdx) || 0));
+      const slotW = barObj.width / subdiv;
       const x = Math.round((barObj.left + 2 + clampedSlot * slotW) * 10) / 10;
       const y = Math.round((barObj.top + 12) * 10) / 10;
 
-      // Match any existing chord inside this 8th-note slot
+      // Match any existing chord inside this 8th or 16th syncopation slot
       const existing = this.store.getActivePage().elements.find((el) => {
         if (el.type !== 'chord') return false;
         if (BandChart.findNearestBarIndexForCoords(layout, el.x, el.y) !== barObj.index) return false;
-        const s = Math.max(0, Math.min(7, Math.floor(((el.x - barObj.left) / barObj.width) * 8)));
+        const s = Math.max(0, Math.min(subdiv - 1, Math.floor(((el.x - barObj.left) / barObj.width) * subdiv)));
         return s === clampedSlot;
       });
 
       const input = document.createElement('input');
       input.type = 'text';
       input.className = 'inline-chord-editor is-left-aligned is-eighth-slot';
-      input.placeholder = clampedSlot % 2 === 0 ? `${clampedSlot / 2 + 1}` : '&';
+      const labels16 = ['1', 'e', '&', 'a', '2', 'e', '&', 'a', '3', 'e', '&', 'a', '4', 'e', '&', 'a'];
+      input.placeholder =
+        subdiv === 16
+          ? labels16[clampedSlot]
+          : clampedSlot % 2 === 0
+          ? `${clampedSlot / 2 + 1}`
+          : '&';
       input.value = existing ? existing.text || '' : '';
       input.style.left = `${x}px`;
       input.style.top = `${y}px`;
@@ -1753,7 +1880,7 @@
         if (input.parentNode) input.remove();
       };
 
-      const commit = (advanceEighth = false) => {
+      const commit = (advanceSlot = false) => {
         if (finished) return;
         const raw = input.value.trim();
         if (raw && BandChart.ChordInput && !BandChart.ChordInput.isValidChordText(raw)) {
@@ -1786,15 +1913,15 @@
           this.selectedId = created.id;
           this.onStateNotify?.();
         }
-        if (advanceEighth) {
+        if (advanceSlot) {
           let nextBar = barIdx;
           let nextSlot = clampedSlot + 1;
-          if (nextSlot >= 8) {
+          if (nextSlot >= subdiv) {
             nextSlot = 0;
             nextBar++;
           }
           if (nextBar < layout.bars.length) {
-            this.openTopChordSlotEditor(nextBar, nextSlot);
+            this.openTopChordSlotEditor(nextBar, nextSlot, subdiv);
           }
         }
       };
@@ -1851,10 +1978,15 @@
       }
 
       const pt = this.getSheetCoords(e.clientX, e.clientY);
-      // Double-click along top chord strip (8th-note slots above bar top line) -> quick 8-slot inline chord input
+      // Double-click along top chord strip (8th/16th beat slots) -> quick inline chord input
       const chordSlot = this.getTopChordSlotAtCoords(pt.x, pt.y);
       if (chordSlot) {
-        this.openTopChordSlotEditor(chordSlot.barIdx, chordSlot.slot8);
+        this.openTopChordSlotEditor(chordSlot.barIdx, chordSlot.slot, chordSlot.subdiv);
+        return;
+      }
+
+      if (BandChart.IS_IPAD) {
+        this.toggleDoubleTapZoom(e.clientX, e.clientY);
         return;
       }
 
@@ -1887,9 +2019,10 @@
       const barObj = layout.bars[barIdx];
       let targetX = x;
       if (barObj && Math.abs(y - barObj.top) <= 32) {
-        const slotW = barObj.width / 8;
-        const s8 = Math.max(0, Math.min(7, Math.floor((x - barObj.left) / slotW)));
-        targetX = Math.round((barObj.left + s8 * slotW + 2) * 10) / 10;
+        const subdiv = this.getChordGridSubdiv();
+        const slotW = barObj.width / subdiv;
+        const sIdx = Math.max(0, Math.min(subdiv - 1, Math.floor((x - barObj.left) / slotW)));
+        targetX = Math.round((barObj.left + sIdx * slotW + 2) * 10) / 10;
       }
 
       const input = document.createElement('input');
@@ -2220,7 +2353,13 @@
         this.handwriting.setupCanvasResolution(layout.pageWidth, layout.pageHeight);
       }
 
-      this.templateLayer.innerHTML = renderTemplateSVG(state.song.showInnerGrid, state.song, layout);
+      this.templateLayer.innerHTML = renderTemplateSVG(
+        state.song.showInnerGrid,
+        state.song,
+        layout,
+        true,
+        this.getChordGridSubdiv()
+      );
       this.renderDefaultWholeRests();
       this.renderBarSelection();
       this.setStartBarIndex(this.startBarIndex);

@@ -78,6 +78,10 @@
           <input id="chk-inner-grid" type="checkbox" checked />
           <span>輔助格線</span>
         </label>
+        <div id="chord-subdiv-switch" class="segmented-mini" role="group" aria-label="拍點輔助線切分" title="切換拍點輔助線與和弦點選切分精度（8分拍 / 16分切分）">
+          <button type="button" class="seg-btn is-active" data-subdiv="8">8分拍</button>
+          <button type="button" class="seg-btn" data-subdiv="16">16分切分</button>
+        </div>
         <button id="btn-grid-size-shortcut" type="button" class="btn btn-sm" title="以輔助線格數為單位調整小節寬度與高度（整體或單一小節）">📐 格線尺寸</button>
         <select id="sel-paper-size" class="select-compact" title="紙張大小（預設 A4，調整小節寬高不更動紙張大小）" aria-label="紙張大小">
           <option value="A4">紙張: A4</option>
@@ -151,6 +155,10 @@
           </select>
         </label>
         <button id="btn-clear-strokes" type="button" class="btn btn-xs btn-danger-outline">清除本頁手寫</button>
+        <label class="toggle-chip small" title="鎖定手指觸控，僅接受 Apple Pencil 筆跡輸入（手指仍可滑動／縮放譜面）">
+          <input id="chk-hw-pencil-only" type="checkbox" />
+          <span>✒️ 僅限 Apple Pencil</span>
+        </label>
         <label class="toggle-chip small" title="停止下筆後自動辨識手寫數字/和弦並轉成譜面文字">
           <input id="chk-hw-auto-recognize" type="checkbox" checked />
           <span>自動辨識手寫</span>

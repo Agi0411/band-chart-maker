@@ -1,8 +1,29 @@
 /* Band Chart Maker — iPad Touch-First Edition (Notion Workspace Aesthetic) */
 
+html,
+body.ipad-edition {
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
+}
+
 body.ipad-edition {
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+body.ipad-edition .topbar,
+body.ipad-edition .modebar,
+body.ipad-edition .ipad-floating-dock,
+body.ipad-edition .bottom-dock,
+body.ipad-edition .sidebar,
+body.ipad-edition .right-panel,
+body.ipad-edition .ipad-ms-pad,
+body.ipad-edition button,
+body.ipad-edition .btn,
+body.ipad-edition select,
+body.ipad-edition input,
+body.ipad-edition label {
+  touch-action: manipulation;
 }
 
 .ipad-topbar {

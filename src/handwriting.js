@@ -392,6 +392,7 @@
       this.highlighterColor = '#facc15';
       this.highlighterWidth = 14;
       this.autoRecognize = true;
+      this.pencilOnly = Boolean(BandChart.IS_IPAD);
       this.pendingStrokeIds = [];
       this.recognizeTimer = null;
       this.onRecognizeBurst = null;
@@ -421,6 +422,7 @@
         this.pendingStrokeIds = [];
       }
       this.canvas.style.pointerEvents = mode === 'off' ? 'none' : 'auto';
+      this.updateCanvasTouchAction();
       if (mode === 'pen') {
         this.canvas.style.cursor = 'crosshair';
       } else if (mode === 'highlighter') {
@@ -429,6 +431,26 @@
         this.canvas.style.cursor = 'grab';
       } else {
         this.canvas.style.cursor = 'default';
+      }
+    }
+
+    setPencilOnly(enabled) {
+      this.pencilOnly = Boolean(enabled);
+      if (this.pencilOnly && this.isDrawing && this.activeTouchPointers.size > 0) {
+        this.cancelActiveStroke();
+      }
+      this.updateCanvasTouchAction();
+    }
+
+    updateCanvasTouchAction() {
+      if (!this.canvas) return;
+      if (this.mode === 'off') {
+        this.canvas.style.touchAction = 'auto';
+      } else if (this.pencilOnly) {
+        // Allow finger scrolling & 2-finger pinch zoom while stylus draws cleanly
+        this.canvas.style.touchAction = 'pan-x pan-y';
+      } else {
+        this.canvas.style.touchAction = 'none';
       }
     }
 
@@ -457,6 +479,21 @@
     }
 
     bindEvents() {
+      if (this.canvas.dataset.hwBound) return;
+      this.canvas.dataset.hwBound = '1';
+      this.canvas.addEventListener(
+        'touchstart',
+        (e) => {
+          if (this.mode === 'off') return;
+          if (!this.pencilOnly) return;
+          // In Apple Pencil lock mode, prevent Safari scrolling ONLY when stylus touches; let finger touch pass through for scroll/pinch
+          const hasStylus = e.touches && Array.from(e.touches).some((t) => t.touchType === 'stylus');
+          if (hasStylus) {
+            e.preventDefault();
+          }
+        },
+        { passive: false }
+      );
       this.canvas.addEventListener('pointerdown', (e) => this.onPointerDown(e));
       this.canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
       window.addEventListener('pointerup', (e) => this.onPointerUp(e));
@@ -473,6 +510,11 @@
     }
 
     onPointerDown(e) {
+      if (this.mode === 'off') return;
+      if (this.pencilOnly && e.pointerType === 'touch') {
+        // Touch input locked: ignore finger/palm touches, only accept Apple Pencil ('pen')
+        return;
+      }
       if (e.pointerType === 'touch') {
         this.activeTouchPointers.add(e.pointerId);
         if (this.activeTouchPointers.size >= 2) {
@@ -480,7 +522,6 @@
           return;
         }
       }
-      if (this.mode === 'off') return;
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       e.preventDefault();
       this.canvas.setPointerCapture?.(e.pointerId);
@@ -504,6 +545,7 @@
     }
 
     onPointerMove(e) {
+      if (this.pencilOnly && e.pointerType === 'touch') return;
       if (this.activeTouchPointers.size >= 2) {
         this.cancelActiveStroke();
         return;

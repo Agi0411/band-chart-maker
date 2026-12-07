@@ -43,6 +43,7 @@
       settings: {
         sixteenthStyle: 'sustained',
         showPatternNumbers: false,
+        chordGridSubdiv: 8,
       },
     };
   }
