@@ -1,0 +1,460 @@
+/* Band Chart Maker — iPad Touch-First Edition (Notion Workspace Aesthetic) */
+
+body.ipad-edition {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ipad-topbar {
+  padding: max(6px, env(safe-area-inset-top)) 12px 6px;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+}
+
+.ipad-topbar .topbar-brand,
+.ipad-topbar .topbar-song-meta,
+.ipad-topbar .topbar-actions {
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ipad-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+
+.ipad-topbar .btn,
+.ipad-topbar .select-compact,
+.ipad-topbar .toggle-chip,
+.ipad-topbar .meta-field {
+  min-height: 34px;
+}
+
+.ipad-topbar .meta-title input {
+  width: 140px;
+}
+
+.ipad-topbar .meta-key select {
+  width: 60px;
+}
+
+.ipad-topbar .meta-key input {
+  width: 44px;
+}
+
+.ipad-topbar .meta-tempo input {
+  width: 44px;
+}
+
+/* Slim Context Strip (hides idle tip cleanly on iPad to maximize sheet height) */
+.ipad-context-bar {
+  padding: 6px 14px;
+  min-height: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ipad-context-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.ipad-context-bar:has(#idle-tip:not(.hidden)) {
+  display: none;
+}
+
+.ipad-context-bar .btn,
+.ipad-context-bar .toggle-chip,
+.ipad-context-bar input,
+.ipad-context-bar select {
+  min-height: 36px;
+}
+
+/* Workspace & Full-Bleed Sheet Stage */
+.ipad-workspace {
+  position: relative;
+}
+
+.ipad-sheet-stage {
+  padding: 18px 18px 110px;
+}
+
+/* Slide-Over Left Palette Drawer */
+.ipad-drawer-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 15, 15, 0.28);
+  z-index: 48;
+}
+
+body.ipad-drawer-open .ipad-drawer-backdrop {
+  display: block;
+}
+
+.ipad-sidebar-drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 332px !important;
+  max-width: 86vw !important;
+  z-index: 50;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+  box-shadow: var(--shadow-modal);
+  transform: translateX(-105%);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.ipad-sidebar-drawer.is-drawer-open {
+  transform: translateX(0);
+}
+
+.ipad-drawer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.ipad-drawer-top strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.ipad-sidebar-drawer .palette-chip,
+.ipad-sidebar-drawer .symbol-card,
+.ipad-sidebar-drawer .stab {
+  min-height: 38px;
+}
+
+.ipad-sidebar-drawer .palette-chip {
+  padding: 6px 11px;
+  font-size: 12.5px;
+}
+
+/* Optional Right Properties Slide-Over */
+.ipad-right-panel {
+  position: fixed;
+  top: 60px;
+  right: 10px;
+  bottom: 84px;
+  width: 310px;
+  max-width: 86vw;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  z-index: 46;
+  overflow: hidden;
+  transition: transform 180ms ease, opacity 180ms ease;
+}
+
+.ipad-right-panel.is-collapsed {
+  display: none !important;
+}
+
+/* Page Bar sitting cleanly above Floating Dock */
+.ipad-page-bar {
+  padding: 5px 12px;
+  padding-bottom: 72px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
+}
+
+/* Slide-Up iPad Quick Chord & Measure Dock */
+.ipad-bottom-dock {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: max(76px, calc(66px + env(safe-area-inset-bottom)));
+  height: auto;
+  max-height: 44vh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  background: var(--bg-surface);
+  z-index: 42;
+  overflow: hidden;
+}
+
+.ipad-bottom-dock.is-collapsed {
+  display: none !important;
+}
+
+.ipad-bottom-dock .bottom-dock-header {
+  padding: 7px 12px;
+  background: var(--bg-panel);
+}
+
+.ipad-bottom-dock .bottom-dock-body {
+  padding: 10px 12px 12px;
+  gap: 8px;
+}
+
+/* iPad 1-Tap Chord Pad */
+.ipad-quick-chord-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.ipad-pad-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ipad-pad-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-slate);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+.ipad-chord-key {
+  min-width: 42px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 80ms ease, background 120ms ease, border-color 120ms ease;
+}
+
+.ipad-chord-key:active {
+  transform: scale(0.95);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.ipad-chord-key.is-mod {
+  min-width: 36px;
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 8px;
+  background: var(--bg-panel);
+}
+
+.ipad-chord-key.is-tag {
+  min-height: 32px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  background: var(--tint-cream);
+  border-color: #dfd7c0;
+}
+
+.ipad-chord-key.is-clear {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--danger);
+  border-color: #f4c2c2;
+  background: #fff5f5;
+}
+
+.cr-chord-cell.is-selected-slot {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px rgba(86, 69, 212, 0.25);
+}
+
+.cr-chord-cell input {
+  min-height: 34px;
+  font-size: 14px;
+}
+
+/* iPad Step-Input Touch Keypad */
+.ipad-ms-pad {
+  position: fixed;
+  left: 50%;
+  bottom: max(78px, calc(68px + env(safe-area-inset-bottom)));
+  transform: translateX(-50%);
+  width: min(760px, calc(100vw - 24px));
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 44;
+}
+
+.ipad-ms-pad-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ipad-ms-pad-row::-webkit-scrollbar {
+  display: none;
+}
+
+.ipad-ms-pad .btn.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.ipad-ms-key {
+  flex: 1 0 40px;
+  min-height: 40px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+
+.ipad-ms-key:active {
+  transform: scale(0.95);
+  background: var(--accent-soft);
+}
+
+.ipad-ms-key.is-util {
+  flex: 1 0 46px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--bg-subtle);
+}
+
+.ipad-ms-key.is-done {
+  flex: 1 0 54px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+/* Floating Apple/GoodNotes-Style Bottom Tool Pill */
+.ipad-floating-dock {
+  position: fixed;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: calc(100vw - 20px);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  padding: 5px 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  z-index: 45;
+}
+
+.ipad-floating-dock::-webkit-scrollbar {
+  display: none;
+}
+
+.ipad-dock-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 56px;
+  height: 44px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-charcoal);
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: none;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.ipad-dock-btn:hover {
+  background: var(--bg-subtle);
+}
+
+.ipad-dock-btn.is-active {
+  background: var(--text-deep);
+  border-color: var(--text-deep);
+  color: #ffffff;
+}
+
+.ipad-dock-btn .dock-ico {
+  font-size: 15px;
+  line-height: 1.1;
+}
+
+.ipad-dock-btn .dock-lbl {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.ipad-dock-sep {
+  width: 1px;
+  height: 28px;
+  background: var(--border);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+/* Override narrow responsive collapsing on iPad so drawer + dock keep crisp floating UX */
+@media (max-width: 980px) {
+  body.ipad-edition .sidebar {
+    max-height: none;
+    width: 320px;
+    border-bottom: none;
+  }
+  body.ipad-edition .right-panel {
+    max-height: none;
+    width: 300px;
+  }
+  body.ipad-edition .ipad-sheet-stage {
+    padding: 12px 10px 110px;
+  }
+}

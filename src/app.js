@@ -2,10 +2,27 @@
   const BandChart = (global.BandChart = global.BandChart || {});
 
   document.addEventListener('DOMContentLoaded', () => {
+    const IS_IPAD = Boolean(BandChart.IS_IPAD);
     const store = new BandChart.Store();
     const dummyCanvas = document.createElement('canvas');
     const handwriting = new BandChart.Handwriting.HandwritingController(dummyCanvas, store);
-    const audio = new BandChart.Audio.AudioEngine();
+    const audio =
+      !IS_IPAD && BandChart.Audio
+        ? new BandChart.Audio.AudioEngine()
+        : {
+            isPlaying: false,
+            ensureContext: () => null,
+            stop: () => {},
+            setDrumKitMode: () => {},
+            playPage: async () => {},
+            playDrum: () => {},
+            previewDrumPattern: () => {},
+            previewMelodyPattern: () => {},
+            previewChordRhythmPattern: () => {},
+            auditionJianpu: () => {},
+          };
+    const normInstKind = (label) =>
+      (BandChart.normalizeInstrumentKind || BandChart.Audio?.normalizeInstrumentKind)?.(label) || null;
     const cloud = new BandChart.Cloud.GoogleDriveBackup();
 
     const sheetMount = document.getElementById('sheet-mount');
@@ -302,6 +319,7 @@
     let dockMelodyCompSplit32 = new Array(16).fill(false);
     let dockChordBarIdx = null;
     let dockChordSplit32 = new Array(16).fill(false);
+    let dockSelectedChordSlot = 0;
     let bottomDockRenderKey = '';
 
     let editingDrumTargetId = null;
@@ -916,7 +934,7 @@
     }
 
     function openInstrumentEditor(item, options = {}) {
-      const kind = BandChart.Audio.normalizeInstrumentKind(item.text);
+      const kind = normInstKind(item.text);
       if (kind === 'drum') openDrumSequencerModal(item, options);
       else openMelodyRollModal(item, options);
     }
@@ -1108,7 +1126,7 @@
         });
         actions.push({ sep: true });
       } else if (item.type === 'instrument') {
-        const isDrum = BandChart.Audio.normalizeInstrumentKind(item.text) === 'drum';
+        const isDrum = normInstKind(item.text) === 'drum';
         actions.push({
           label: isDrum ? '🥁 編輯鼓組節奏...' : '🎹 編輯樂器旋律...',
           onClick: () => openInstrumentEditor(item),
@@ -1277,7 +1295,7 @@
         'instrument',
         layout
       );
-      const isDrum = BandChart.Audio?.normalizeInstrumentKind(text) === 'drum' && !/^roll\s*cymbal$|^rc$/i.test(String(text || '').trim());
+      const isDrum = normInstKind(text) === 'drum' && !/^roll\s*cymbal$|^rc$/i.test(String(text || '').trim());
       const drumDefaults =
         isDrum && cueRole !== 'out' && !extraProps.drumPattern
           ? {
@@ -1607,7 +1625,7 @@
         const instKey = BandChart.normalizeInstCue({ text: inst.label }).key;
         const contEntry = tState && tState.activeMap ? tState.activeMap.get(instKey) : null;
         const currentRole = matched ? detectCueRole(matched) : 'none';
-        const isDrum = BandChart.Audio.normalizeInstrumentKind(inst.label) === 'drum';
+        const isDrum = normInstKind(inst.label) === 'drum';
         const activeDrumPat = (matched && matched.drumPattern) || (contEntry && contEntry.drumPattern) || null;
         const activeMelMode = (matched && matched.melodyMode) || (contEntry && contEntry.melodyMode) || null;
         const activeCompPat =
@@ -1669,7 +1687,7 @@
       const rowBarCount = geo.barObj?.rowBarsCount || geo.layout?.barsPerRow || 6;
       hubWVal.textContent = `${rowBarCount}小節/列`;
       hubHVal.textContent = `${geo.hUnits}格`;
-      btnBarHubPaste.disabled = !barClipboard;
+      if (btnBarHubPaste) btnBarHubPaste.disabled = !barClipboard;
 
       updateChordRhythmSummary(barIdx);
 
@@ -1776,17 +1794,23 @@
           label: `↵ 在第 ${barIdx + 1} 小節後斷行跳列 (Enter)`,
           onClick: () => toggleRowBreakAtBar(barIdx),
         },
-        {
-          label: `▶ 從第 ${barIdx + 1} 小節開始播放`,
-          onClick: () => {
-            editor.setStartBarIndex(barIdx);
-            showToast(`已設定播放起點：第 ${barIdx + 1} 小節`);
+      ];
+      if (!IS_IPAD) {
+        actions.push(
+          {
+            label: `▶ 從第 ${barIdx + 1} 小節開始播放`,
+            onClick: () => {
+              editor.setStartBarIndex(barIdx);
+              showToast(`已設定播放起點：第 ${barIdx + 1} 小節`);
+            },
           },
-        },
-        {
-          label: '↩ 重設播放起點為第 1 小節',
-          onClick: () => editor.setStartBarIndex(0),
-        },
+          {
+            label: '↩ 重設播放起點為第 1 小節',
+            onClick: () => editor.setStartBarIndex(0),
+          }
+        );
+      }
+      actions.push(
         { sep: true },
         {
           label: `加入 Band In（第 ${barIdx + 1} 小節）`,
@@ -1795,8 +1819,8 @@
         {
           label: `加入 Band Out（第 ${barIdx + 1} 小節）`,
           onClick: () => placeInstrumentCueInBar(barIdx, 'Band Out', '#dc2626', 'band-out'),
-        },
-      ];
+        }
+      );
 
       contextMenuEl.innerHTML = '';
       actions.forEach((act) => {
@@ -1940,6 +1964,10 @@
       placingLabel.textContent = `正在放置：${label}`;
       editor.setToolMode('place', template);
       updateArmHighlights();
+      if (IS_IPAD && sidebarEl && !document.getElementById('chk-ipad-pin-drawer')?.checked) {
+        sidebarEl.classList.remove('is-drawer-open');
+        document.body.classList.remove('ipad-drawer-open');
+      }
     }
 
     function updateArmHighlights() {
@@ -2413,19 +2441,25 @@
 
     function setRightPanelCollapsed(collapsed) {
       rightPanelCollapsed = Boolean(collapsed);
-      rightPanelEl.classList.toggle('is-collapsed', rightPanelCollapsed);
+      if (rightPanelEl) rightPanelEl.classList.toggle('is-collapsed', rightPanelCollapsed);
       if (resizerRight) resizerRight.classList.toggle('hidden', rightPanelCollapsed);
-      btnToggleRightTop.classList.toggle('is-active', !rightPanelCollapsed);
-      btnToggleRightTop.textContent = rightPanelCollapsed ? '屬性 ◂' : '屬性 ▸';
+      if (btnToggleRightTop) {
+        btnToggleRightTop.classList.toggle('is-active', !rightPanelCollapsed);
+        if (!IS_IPAD) btnToggleRightTop.textContent = rightPanelCollapsed ? '屬性 ◂' : '屬性 ▸';
+      }
     }
 
     function setBottomDockCollapsed(collapsed) {
       bottomDockCollapsed = Boolean(collapsed);
-      bottomDockEl.classList.toggle('is-collapsed', bottomDockCollapsed);
+      if (bottomDockEl) bottomDockEl.classList.toggle('is-collapsed', bottomDockCollapsed);
       if (resizerBottom) resizerBottom.classList.toggle('hidden', bottomDockCollapsed);
-      btnToggleBottomTop.classList.toggle('is-active', !bottomDockCollapsed);
-      btnToggleBottomTop.textContent = bottomDockCollapsed ? '編輯區 ▴' : '編輯區 ▾';
-      btnToggleBottomDock.textContent = bottomDockCollapsed ? '▲ 展開編輯視窗' : '▼ 收合編輯視窗';
+      if (btnToggleBottomTop) {
+        btnToggleBottomTop.classList.toggle('is-active', !bottomDockCollapsed);
+        if (!IS_IPAD) btnToggleBottomTop.textContent = bottomDockCollapsed ? '編輯區 ▴' : '編輯區 ▾';
+      }
+      if (btnToggleBottomDock) {
+        btnToggleBottomDock.textContent = bottomDockCollapsed ? '▲ 展開編輯視窗' : '▼ 收合編輯視窗';
+      }
     }
 
     function focusBarInDock(barIdx, expand = false) {
@@ -2440,7 +2474,7 @@
         updateUI();
       }
       if (expand) {
-        setRightPanelCollapsed(false);
+        if (!IS_IPAD) setRightPanelCollapsed(false);
         setBottomDockCollapsed(false);
       }
     }
@@ -2454,7 +2488,7 @@
       editor.selectedIds = new Set([item.id]);
       editor.renderElements();
       if (options.expand !== false) {
-        setRightPanelCollapsed(false);
+        if (!IS_IPAD) setRightPanelCollapsed(false);
         setBottomDockCollapsed(false);
       }
       bottomDockRenderKey = '';
@@ -2463,7 +2497,7 @@
 
     function renderRightPanel(selected, activeBar, range, selectedList = []) {
       if (selected && selected.type === 'instrument') {
-        const isDrum = BandChart.Audio.normalizeInstrumentKind(selected.text) === 'drum';
+        const isDrum = normInstKind(selected.text) === 'drum';
         const baseLabel = stripCueSuffix(selected.text) || (isDrum ? 'Dr' : 'Pi');
         const currentRole = detectCueRole(selected);
         rightPanelTitle.textContent = `🎹 樂器屬性（${baseLabel}）`;
@@ -3006,7 +3040,7 @@
       const activeEl = document.activeElement;
 
       if (selected && selected.type === 'instrument') {
-        const isDrum = BandChart.Audio.normalizeInstrumentKind(selected.text) === 'drum';
+        const isDrum = normInstKind(selected.text) === 'drum';
         if (isDrum) {
           if (dockDrumTargetId !== selected.id) {
             dockDrumTargetId = selected.id;
@@ -3066,7 +3100,7 @@
               <span>摘要字</span>
             </label>
             <input id="dock-drum-cue-input" class="input-compact" style="width:140px;" value="${escapeHTML(hasExplicitLabel ? curText : autoCueText)}" placeholder="Dr : Snare 2,4" />
-            <button type="button" id="dock-drum-preview" class="btn btn-xs btn-primary">▶ 試聽鼓組</button>
+            ${IS_IPAD ? '' : '<button type="button" id="dock-drum-preview" class="btn btn-xs btn-primary">▶ 試聽鼓組</button>'}
           `;
 
           bottomDockBody.innerHTML = `<div id="dock-drum-grid-wrap">${buildDrumGridHTML(drumPat, dockDrumSplit32)}</div>`;
@@ -3075,7 +3109,7 @@
           const backBtn = document.getElementById('dock-back-bar-btn');
           if (backBtn) backBtn.addEventListener('click', () => focusBarInDock(dockReturnBarIdx));
 
-          document.getElementById('dock-drum-kit-switch').querySelectorAll('.seg-btn').forEach((btn) => {
+          document.getElementById('dock-drum-kit-switch')?.querySelectorAll('.seg-btn').forEach((btn) => {
             btn.addEventListener('click', () => setDrumSoundMode(btn.dataset.kit));
           });
 
@@ -3123,7 +3157,7 @@
               commitDrum(applyDrumPreset(btn.dataset.preset), true);
             });
           });
-          document.getElementById('dock-drum-preview').addEventListener('click', () => {
+          document.getElementById('dock-drum-preview')?.addEventListener('click', () => {
             audio.ensureContext();
             audio.previewDrumPattern(drumPat, store.state.song.tempo);
           });
@@ -3204,7 +3238,7 @@
             <button type="button" class="seg-btn ${melMode === 'melody' ? 'is-active' : ''}" data-melmode="melody">🎼 彈旋律線</button>
           </div>
           ${presetHtml}
-          <button type="button" id="dock-mel-preview" class="btn btn-xs btn-primary">▶ 試聽</button>
+          ${IS_IPAD ? '' : '<button type="button" id="dock-mel-preview" class="btn btn-xs btn-primary">▶ 試聽</button>'}
         `;
 
         const dockZhuozhuoHtml =
@@ -3267,9 +3301,9 @@
           });
         });
 
-        document.getElementById('dock-mel-preview').addEventListener('click', () => {
+        document.getElementById('dock-mel-preview')?.addEventListener('click', () => {
           audio.ensureContext();
-          const instKind = BandChart.Audio.normalizeInstrumentKind(selected.text) || 'piano';
+          const instKind = normInstKind(selected.text) || 'piano';
           if (melMode === 'chord') {
             const layout = BandChart.computePageLayout(store.state.song);
             const barIdx = BandChart.findNearestBarIndexForCoords(layout, selected.x, selected.y);
@@ -3314,7 +3348,7 @@
             const adv = dockMelodySplit32[slotIdx] ? 1 : 2;
             nextMel[dockMelodyActiveStep] = noteToken;
             dockMelodyActiveStep = (dockMelodyActiveStep + adv) % 32;
-            const instKind = BandChart.Audio.normalizeInstrumentKind(selected.text) || 'piano';
+            const instKind = normInstKind(selected.text) || 'piano';
             if (noteToken !== '-' && noteToken !== '0') {
               audio.auditionJianpu(noteToken, store.state.song.key, instKind);
             }
@@ -3342,7 +3376,7 @@
           const nextMel = [...melPat];
           nextMel[step] = nextMel[step] === noteToken ? null : noteToken;
           if (nextMel[step]) {
-            const instKind = BandChart.Audio.normalizeInstrumentKind(selected.text) || 'piano';
+            const instKind = normInstKind(selected.text) || 'piano';
             audio.auditionJianpu(noteToken, store.state.song.key, instKind);
           }
           store.updateElement(selected.id, { melodyMode: 'melody', melodyPattern: nextMel });
@@ -3358,6 +3392,7 @@
 
         if (dockChordBarIdx !== activeBar) {
           dockChordBarIdx = activeBar;
+          dockSelectedChordSlot = 0;
           dockChordSplit32 = owner ? deriveSplit32FromPattern(currentRhythm) : createDefaultSplit32();
         }
 
@@ -3366,28 +3401,64 @@
           return;
         }
 
-        bottomDockTitle.textContent = `🎹 編輯和弦與拍點節奏（第 ${activeBar + 1} 小節）`;
-        bottomDockSubtitle.textContent = '8 分音符拍點和弦 ＋ 16/32 分節奏打點即時同步到譜面';
+        bottomDockTitle.textContent = `🎹 第 ${activeBar + 1} 小節 — 和弦與編排`;
+        bottomDockSubtitle.textContent = IS_IPAD
+          ? '點拍點後直接點下方級數按鈕即可填入（免跳虛擬鍵盤）'
+          : '8 分音符拍點和弦 ＋ 16/32 分節奏打點即時同步到譜面';
 
         bottomDockToolbar.innerHTML = `
-          <button type="button" class="btn btn-xs dock-cr-preset" data-preset="quarters">四分音符</button>
-          <button type="button" class="btn btn-xs dock-cr-preset" data-preset="eighths">八分音符</button>
+          ${IS_IPAD ? `<button type="button" id="dock-ipad-row-break" class="btn btn-xs">↵ 跳列</button><button type="button" id="dock-ipad-copy-bar" class="btn btn-xs">📋 複製</button><button type="button" id="dock-ipad-paste-bar" class="btn btn-xs" ${barClipboard ? '' : 'disabled'}>📌 貼上</button><button type="button" id="dock-ipad-hub-btn" class="btn btn-xs btn-primary">🎛️ 本小節樂器/鼓組</button>` : ''}
+          <button type="button" class="btn btn-xs dock-cr-preset" data-preset="quarters">四分拍點</button>
+          <button type="button" class="btn btn-xs dock-cr-preset" data-preset="eighths">八分拍點</button>
           <button type="button" class="btn btn-xs dock-cr-preset" data-preset="push">切分推拍</button>
-          <button type="button" id="dock-cr-clear" class="btn btn-xs">重設為預設</button>
-          <button type="button" id="dock-cr-preview" class="btn btn-xs btn-primary">▶ 試聽此小節和弦</button>
+          <button type="button" id="dock-cr-clear" class="btn btn-xs">重設預設</button>
+          ${IS_IPAD ? '' : '<button type="button" id="dock-cr-preview" class="btn btn-xs btn-primary">▶ 試聽此小節和弦</button>'}
         `;
 
         const slotLabels = ['1', '&', '2', '&', '3', '&', '4', '&'];
         const stripCellsHtml = slotLabels
           .map(
             (lbl, idx) =>
-              `<label class="cr-chord-cell"><span>${lbl}</span><input class="dock-cr-chord-input" data-idx="${idx}" type="text" value="${escapeHTML(eighthChords[idx] || '')}" placeholder="和弦" /></label>`
+              `<label class="cr-chord-cell ${IS_IPAD && idx === dockSelectedChordSlot ? 'is-selected-slot' : ''}" data-slot-idx="${idx}"><span>${lbl}</span><input class="dock-cr-chord-input" data-idx="${idx}" type="text" value="${escapeHTML(eighthChords[idx] || '')}" placeholder="和弦" /></label>`
           )
           .join('');
 
+        let ipadQuickPadHtml = '';
+        if (IS_IPAD) {
+          const isRoman = selChordNotation?.value === 'roman';
+          const mainChords = isRoman
+            ? ['I', 'IIm', 'IIIm', 'IV', 'V', 'VIm', 'VIIm7b5', 'I/III', 'IV/V', 'Vsus4']
+            : ['1', '2m', '3m', '4', '5', '6m', '7m7b5', '1/3', '4/5', '5sus4'];
+          const modChips = ['maj7', 'm7', '7', 'sus4', 'add9', '#', 'b', '/1', '/3', '/5', '/7'];
+          const secTags = [
+            { label: 'Intro', color: '#0f172a', style: 'solid' },
+            { label: 'Verse', color: '#111827', style: 'outline' },
+            { label: 'Pre-Chorus', color: '#0369a1', style: 'outline' },
+            { label: 'Chorus', color: '#1d4ed8', style: 'solid' },
+            { label: 'Bridge', color: '#7c3aed', style: 'outline' },
+            { label: 'Outro', color: '#0f172a', style: 'outline' },
+          ];
+          ipadQuickPadHtml = `
+            <div id="ipad-quick-chord-pad" class="ipad-quick-chord-pad">
+              <div class="ipad-pad-row">
+                <span class="ipad-pad-label">一鍵填入第 ${slotLabels[dockSelectedChordSlot]} 拍：</span>
+                ${mainChords.map((ch) => `<button type="button" class="ipad-chord-key" data-ipad-chord="${escapeHTML(ch)}">${BandChart.ChordInput ? BandChart.ChordInput.formatChordHTML(ch) : escapeHTML(ch)}</button>`).join('')}
+                <button type="button" class="ipad-chord-key is-clear" data-ipad-clear-slot="1">⌫ 清此拍</button>
+              </div>
+              <div class="ipad-pad-row">
+                <span class="ipad-pad-label">變化 / 轉位：</span>
+                ${modChips.map((mod) => `<button type="button" class="ipad-chord-key is-mod" data-ipad-mod="${escapeHTML(mod)}">${escapeHTML(mod)}</button>`).join('')}
+                <span class="ipad-pad-label" style="margin-left:6px;">段落標籤：</span>
+                ${secTags.map((t) => `<button type="button" class="ipad-chord-key is-tag" data-ipad-tag="${escapeHTML(t.label)}" data-color="${t.color}" data-style="${t.style}">${escapeHTML(t.label)}</button>`).join('')}
+              </div>
+            </div>
+          `;
+        }
+
         bottomDockBody.innerHTML = `
+          ${ipadQuickPadHtml}
           <div class="cr-chords-strip">
-            <div class="cr-chords-label">小節頂端 8 分音符拍點和弦（直接輸入即時套用）：</div>
+            <div class="cr-chords-label">小節頂端 8 分音符拍點和弦（${IS_IPAD ? '點格子選拍點，再點上方按鈕或直接輸入' : '直接輸入即時套用'}）：</div>
             <div class="cr-chords-grid">${stripCellsHtml}</div>
           </div>
           <div id="dock-cr-grid-wrap">${buildSingleTrackGridHTML('和弦彈奏點', '刷弦 / 切分打點', currentRhythm, dockChordSplit32)}</div>
@@ -3402,6 +3473,109 @@
             if (BandChart.ChordInput && !BandChart.ChordInput.isValidChordText(v)) return '';
             return BandChart.ChordInput ? BandChart.ChordInput.normalizeChordText(v) : v;
           });
+
+        if (IS_IPAD) {
+          const syncPadSlotHighlight = (idx) => {
+            dockSelectedChordSlot = Math.max(0, Math.min(7, idx));
+            bottomDockBody.querySelectorAll('.cr-chord-cell').forEach((cell) => {
+              cell.classList.toggle('is-selected-slot', Number(cell.dataset.slotIdx) === dockSelectedChordSlot);
+            });
+            const lbl = bottomDockBody.querySelector('#ipad-quick-chord-pad .ipad-pad-label');
+            if (lbl) lbl.textContent = `一鍵填入第 ${slotLabels[dockSelectedChordSlot]} 拍：`;
+          };
+
+          bottomDockBody.querySelectorAll('.cr-chord-cell').forEach((cell) => {
+            cell.addEventListener('pointerdown', () => {
+              syncPadSlotHighlight(Number(cell.dataset.slotIdx));
+            });
+          });
+
+          document.getElementById('dock-ipad-row-break')?.addEventListener('click', () => toggleRowBreakAtBar(activeBar));
+          document.getElementById('dock-ipad-copy-bar')?.addEventListener('click', () => copyBarRangeToClipboard(activeBar, activeBar));
+          document.getElementById('dock-ipad-paste-bar')?.addEventListener('click', () => pasteClipboardToBar(activeBar));
+          document.getElementById('dock-ipad-hub-btn')?.addEventListener('click', () => openBarHubModal(activeBar));
+
+          bottomDockBody.querySelectorAll('[data-ipad-chord]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const targetIdx = dockSelectedChordSlot;
+              const inp = chordInputEls[targetIdx];
+              if (!inp) return;
+              store.pushHistory();
+              inp.value = btn.dataset.ipadChord;
+              commitChordRhythmModalChords(activeBar, hasSavedCustomRhythm ? currentRhythm : null, readChordInputs(), false);
+              // Advance to next downbeat (or next slot if on &), wrapping cleanly
+              const nextIdx = targetIdx % 2 === 0 ? (targetIdx + 2 < 8 ? targetIdx + 2 : 0) : (targetIdx + 1) % 8;
+              syncPadSlotHighlight(nextIdx);
+            });
+          });
+
+          bottomDockBody.querySelectorAll('[data-ipad-clear-slot]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const inp = chordInputEls[dockSelectedChordSlot];
+              if (!inp) return;
+              store.pushHistory();
+              inp.value = '';
+              commitChordRhythmModalChords(activeBar, hasSavedCustomRhythm ? currentRhythm : null, readChordInputs(), false);
+            });
+          });
+
+          bottomDockBody.querySelectorAll('[data-ipad-mod]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              // Apply modifier to current slot if non-empty, else previous filled slot
+              let targetIdx = dockSelectedChordSlot;
+              if (!chordInputEls[targetIdx]?.value.trim()) {
+                for (let back = 1; back <= 7; back++) {
+                  const cand = (dockSelectedChordSlot - back + 8) % 8;
+                  if (chordInputEls[cand]?.value.trim()) {
+                    targetIdx = cand;
+                    break;
+                  }
+                }
+              }
+              const inp = chordInputEls[targetIdx];
+              if (!inp || !inp.value.trim()) {
+                showToast('請先在任一拍點填入和弦級數');
+                return;
+              }
+              const mod = btn.dataset.ipadMod;
+              let nextVal = inp.value.trim();
+              if (mod === '#' || mod === 'b') {
+                nextVal = BandChart.ChordInput.applyAccidentalToChord(nextVal, mod === '#' ? 'sharp' : 'flat');
+              } else if (mod.startsWith('/')) {
+                const bassPart = nextVal.indexOf('/');
+                nextVal = (bassPart > 0 ? nextVal.slice(0, bassPart) : nextVal) + mod;
+              } else {
+                const slashIdx = nextVal.indexOf('/');
+                const head = slashIdx > 0 ? nextVal.slice(0, slashIdx) : nextVal;
+                const tail = slashIdx > 0 ? nextVal.slice(slashIdx) : '';
+                const rootM = head.match(/^([#b]?(?:VII|III|VI|IV|II|V|I|[A-G]|[1-7])[#b]?)/);
+                if (rootM) {
+                  nextVal = `${rootM[1]}${mod}${tail}`;
+                } else {
+                  nextVal = `${head}${mod}${tail}`;
+                }
+              }
+              store.pushHistory();
+              inp.value = nextVal;
+              commitChordRhythmModalChords(activeBar, hasSavedCustomRhythm ? currentRhythm : null, readChordInputs(), false);
+            });
+          });
+
+          bottomDockBody.querySelectorAll('[data-ipad-tag]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const geo = getBarGeometry(activeBar);
+              store.addElement({
+                type: 'section',
+                text: btn.dataset.ipadTag,
+                color: btn.dataset.color || '#111827',
+                style: btn.dataset.style || 'outline',
+                x: geo.left + 2,
+                y: geo.rowTop - 26,
+              });
+              showToast(`已於第 ${activeBar + 1} 小節加入「${btn.dataset.ipadTag}」`);
+            });
+          });
+        }
 
         let typedHistoryPushed = false;
         chordInputEls.forEach((inp) => {
@@ -3448,9 +3622,9 @@
           commitChordRhythmModalChords(activeBar, null, readChordInputs(), true);
           showToast('已清除自訂和弦拍點節奏');
         });
-        document.getElementById('dock-cr-preview').addEventListener('click', () => {
+        document.getElementById('dock-cr-preview')?.addEventListener('click', () => {
           audio.ensureContext();
-          audio.previewChordRhythmPattern(readChordInputs(), currentRhythm, store.state.song.key, store.state.song.tempo, selPreviewInst.value);
+          audio.previewChordRhythmPattern(readChordInputs(), currentRhythm, store.state.song.key, store.state.song.tempo, selPreviewInst ? selPreviewInst.value : 'auto');
         });
 
         document.getElementById('dock-cr-grid-wrap').addEventListener('click', (e) => {
@@ -3536,7 +3710,7 @@
       placingBanner.classList.toggle('hidden', !isPlacing);
       inspectorPanel.classList.toggle('hidden', !hasSelection);
       barSelectPanel.classList.toggle('hidden', !isBarMode);
-      idleTip.classList.toggle('hidden', isHW || isPlacing || isNoteInput || hasSelection || isBarMode);
+      if (idleTip) idleTip.classList.toggle('hidden', isHW || isPlacing || isNoteInput || hasSelection || isBarMode);
 
       if (isBarMode) {
         const range = displayBarRange;
@@ -3655,7 +3829,8 @@
                   const nextScales = Array.isArray(cur.scales) ? [...cur.scales] : [];
                   nextScales[i] = nextVal;
                   store.updateElement(cur.id, { scales: nextScales }, false);
-                  audio.auditionJianpu(nextVal, store.state.song.key, selPreviewInst.value);
+                  const previewInstVal = selPreviewInst ? selPreviewInst.value : 'auto';
+            audio.auditionJianpu(nextVal, store.state.song.key, previewInstVal);
                   return;
                 }
                 if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
@@ -3796,6 +3971,23 @@
       msBtnNat?.classList.toggle('is-active', msState.accidental === '♮');
       msBtnSharp?.classList.toggle('is-active', msState.accidental === '#');
 
+      if (IS_IPAD) {
+        const msPad = document.getElementById('ipad-ms-pad');
+        if (msPad) {
+          msPad.classList.toggle('hidden', !isNoteInput);
+          msPad.querySelectorAll('[data-ms-dur]').forEach((b) => b.classList.toggle('is-active', b.dataset.msDur === msState.duration));
+          msPad.querySelector('[data-ms-act="dot"]')?.classList.toggle('is-active', msState.dotted);
+          msPad.querySelector('[data-ms-act="rest"]')?.classList.toggle('is-active', msState.isRest);
+          msPad.querySelectorAll('[data-ms-acc]').forEach((b) => b.classList.toggle('is-active', b.dataset.msAcc === msState.accidental));
+          const padTitle = msPad.querySelector('#ipad-ms-pad-pos');
+          if (padTitle) {
+            const beatNum = Math.floor(msState.step16 / 4) + 1;
+            const subLbl = ['正拍', 'e', '&', 'a'][msState.step16 % 4];
+            padTitle.textContent = `第 ${msState.barIdx + 1} 小節 · 第 ${beatNum} 拍 (${subLbl})`;
+          }
+        }
+      }
+
       editor.updateMuseScoreCursor(msState.barIdx, msState.step16, getMuseScoreSpan16(), isNoteInput);
     }
 
@@ -3895,7 +4087,7 @@
           scale: 1,
         });
         msState.accidental = '';
-        audio.auditionJianpu(tok, store.state.song.key, selPreviewInst.value);
+        audio.auditionJianpu(tok, store.state.song.key, selPreviewInst ? selPreviewInst.value : 'auto');
         editor.selectedId = created.id;
         advanceMuseScoreCursor(span16);
       }
@@ -4003,11 +4195,84 @@
       armedKey = null;
       editor.setToolMode('select');
     });
+    if (IS_IPAD) {
+      const msPad = document.getElementById('ipad-ms-pad');
+      if (msPad) {
+        msPad.addEventListener('click', (e) => {
+          const pitchBtn = e.target.closest('[data-ms-pitch]');
+          if (pitchBtn) {
+            msState.target = 'note';
+            msState.isRest = false;
+            insertMuseScoreAtCursor(pitchBtn.dataset.msPitch);
+            return;
+          }
+          const durBtn = e.target.closest('[data-ms-dur]');
+          if (durBtn) {
+            msState.duration = durBtn.dataset.msDur || 'quarter';
+            renderMuseScoreToolbar();
+            return;
+          }
+          const accBtn = e.target.closest('[data-ms-acc]');
+          if (accBtn) {
+            const acc = accBtn.dataset.msAcc;
+            msState.accidental = msState.accidental === acc ? '' : acc;
+            renderMuseScoreToolbar();
+            return;
+          }
+          const actBtn = e.target.closest('[data-ms-act]');
+          if (!actBtn) return;
+          const act = actBtn.dataset.msAct;
+          if (act === 'dot') {
+            msState.dotted = !msState.dotted;
+            renderMuseScoreToolbar();
+          } else if (act === 'rest') {
+            msState.isRest = true;
+            insertMuseScoreAtCursor(null);
+            msState.isRest = false;
+            renderMuseScoreToolbar();
+          } else if (act === 'rhythm') {
+            const prevTarget = msState.target;
+            msState.target = 'rhythm';
+            insertMuseScoreAtCursor(null);
+            msState.target = prevTarget;
+          } else if (act === 'prev') {
+            advanceMuseScoreCursor(-getMuseScoreSpan16());
+          } else if (act === 'next') {
+            advanceMuseScoreCursor(getMuseScoreSpan16());
+          } else if (act === 'row-break') {
+            toggleRowBreakAtBar(msState.barIdx);
+          } else if (act === 'done') {
+            armedKey = null;
+            editor.setToolMode('select');
+          }
+        });
+      }
+
+      document.getElementById('btn-close-ipad-drawer')?.addEventListener('click', () => {
+        sidebarEl?.classList.remove('is-drawer-open');
+        document.body.classList.remove('ipad-drawer-open');
+      });
+      document.getElementById('ipad-drawer-backdrop')?.addEventListener('click', () => {
+        sidebarEl?.classList.remove('is-drawer-open');
+        document.body.classList.remove('ipad-drawer-open');
+      });
+      document.getElementById('btn-zoom-fit')?.addEventListener('click', () => {
+        const spec = BandChart.getPaperSpec(store.state.song.paperSize || 'A4');
+        const availW = Math.max(300, stageEl.clientWidth - 28);
+        const fitZoom = Math.max(0.45, Math.min(1.5, Math.floor((availW / spec.width) * 20) / 20));
+        editor.setZoom(fitZoom);
+        if (zoomLabel) zoomLabel.textContent = `${Math.round(editor.zoom * 100)}%`;
+        requestAnimationFrame(() => {
+          stageEl.scrollLeft = Math.max(0, (stageEl.scrollWidth - stageEl.clientWidth) / 2);
+        });
+      });
+    }
+
     editor.onStartBarChange = (idx) => {
-      btnPlayStart.textContent = `起點: 第${idx + 1}小節`;
+      if (btnPlayStart) btnPlayStart.textContent = `起點: 第${idx + 1}小節`;
     };
     editor.onZoomChange = (z) => {
-      zoomLabel.textContent = `${Math.round(z * 100)}%`;
+      if (zoomLabel) zoomLabel.textContent = `${Math.round(z * 100)}%`;
     };
     editor.onRequestEditScales = () => {
       updateUI();
@@ -4016,6 +4281,11 @@
         firstInput.focus();
         firstInput.select();
       }
+    };
+    editor.onBarTap = (barIdx) => {
+      if (!IS_IPAD) return;
+      dockChordBarIdx = null;
+      setBottomDockCollapsed(false);
     };
 
     // Subscribe to store updates
@@ -4050,68 +4320,87 @@
     renderPaletteSections();
     updateUI();
 
-    // Auto-fit initial zoom to viewport width if narrow, and center horizontally in scrollable stage
+    // Auto-fit initial zoom to viewport width if narrow (or always fit on iPad), and center horizontally
     const stageEl = document.getElementById('sheet-stage');
-    const stageWidth = stageEl.clientWidth - 48;
-    if (stageWidth > 320 && stageWidth < BandChart.PAGE_WIDTH) {
-      const fitZoom = Math.max(0.55, Math.floor((stageWidth / BandChart.PAGE_WIDTH) * 20) / 20);
+    const stageWidth = stageEl.clientWidth - (IS_IPAD ? 28 : 48);
+    const pageSpecW = BandChart.getPaperSpec(store.state.song.paperSize || 'A4').width || BandChart.PAGE_WIDTH;
+    if (IS_IPAD && stageWidth > 280) {
+      const fitZoom = Math.max(0.5, Math.min(1.15, Math.floor((stageWidth / pageSpecW) * 20) / 20));
       editor.setZoom(fitZoom);
-      zoomLabel.textContent = `${Math.round(editor.zoom * 100)}%`;
+      if (zoomLabel) zoomLabel.textContent = `${Math.round(editor.zoom * 100)}%`;
+    } else if (stageWidth > 320 && stageWidth < pageSpecW) {
+      const fitZoom = Math.max(0.55, Math.floor((stageWidth / pageSpecW) * 20) / 20);
+      editor.setZoom(fitZoom);
+      if (zoomLabel) zoomLabel.textContent = `${Math.round(editor.zoom * 100)}%`;
     } else {
       editor.setZoom(1);
     }
     requestAnimationFrame(() => {
       const centeredLeft = Math.max(0, (stageEl.scrollWidth - stageEl.clientWidth) / 2);
       stageEl.scrollLeft = centeredLeft;
-      stageEl.scrollTop = 96;
+      stageEl.scrollTop = IS_IPAD ? 20 : 96;
     });
 
-    // Warm up Web Audio on first user interaction to prevent playback delay (including iPad touchstart)
-    const warmAudio = () => {
-      audio.ensureContext();
-      window.removeEventListener('touchstart', warmAudio);
-      window.removeEventListener('pointerdown', warmAudio);
-      window.removeEventListener('keydown', warmAudio);
-    };
-    window.addEventListener('touchstart', warmAudio, { passive: true });
-    window.addEventListener('pointerdown', warmAudio, { passive: true });
-    window.addEventListener('keydown', warmAudio, { passive: true });
+    // Warm up Web Audio on first user interaction to prevent playback delay (Desktop only)
+    if (!IS_IPAD && BandChart.Audio) {
+      const warmAudio = () => {
+        audio.ensureContext();
+        window.removeEventListener('touchstart', warmAudio);
+        window.removeEventListener('pointerdown', warmAudio);
+        window.removeEventListener('keydown', warmAudio);
+      };
+      window.addEventListener('touchstart', warmAudio, { passive: true });
+      window.addEventListener('pointerdown', warmAudio, { passive: true });
+      window.addEventListener('keydown', warmAudio, { passive: true });
+    }
 
     // Audio Preview Wiring
     audio.onBarChange = (barObj) => editor.setPlayheadBar(barObj);
     audio.onStop = () => {
+      if (!btnPlayPreview) return;
       btnPlayPreview.textContent = '▶ 播放預覽';
       btnPlayPreview.classList.remove('is-playing');
     };
-    btnPlayPreview.addEventListener('click', async () => {
-      audio.ensureContext();
-      if (audio.isPlaying) {
-        audio.stop();
-      } else {
-        btnPlayPreview.textContent = '⏹ 停止';
-        btnPlayPreview.classList.add('is-playing');
-        await audio.playPage(store.getActivePage(), store.state.song, {
-          instrument: selPreviewInst.value,
-          withDrums: chkPreviewDrums.checked,
-          withMetronome: chkMetronome.checked,
-          startBarIndex: editor.startBarIndex || 0,
-        });
-        if (!audio.isPlaying) {
-          btnPlayPreview.textContent = '▶ 播放預覽';
-          btnPlayPreview.classList.remove('is-playing');
+    if (btnPlayPreview) {
+      btnPlayPreview.addEventListener('click', async () => {
+        audio.ensureContext();
+        if (audio.isPlaying) {
+          audio.stop();
+        } else {
+          btnPlayPreview.textContent = '⏹ 停止';
+          btnPlayPreview.classList.add('is-playing');
+          await audio.playPage(store.getActivePage(), store.state.song, {
+            instrument: selPreviewInst ? selPreviewInst.value : 'auto',
+            withDrums: chkPreviewDrums ? chkPreviewDrums.checked : false,
+            withMetronome: chkMetronome ? chkMetronome.checked : false,
+            startBarIndex: editor.startBarIndex || 0,
+          });
+          if (!audio.isPlaying) {
+            btnPlayPreview.textContent = '▶ 播放預覽';
+            btnPlayPreview.classList.remove('is-playing');
+          }
         }
-      }
-    });
-    btnPlayStart.addEventListener('click', () => {
-      editor.setStartBarIndex(0);
-      showToast('已重設播放起點為第 1 小節');
-    });
+      });
+    }
+    if (btnPlayStart) {
+      btnPlayStart.addEventListener('click', () => {
+        editor.setStartBarIndex(0);
+        showToast('已重設播放起點為第 1 小節');
+      });
+    }
 
     // Sidebar Toggle
-    btnToggleSidebar.addEventListener('click', () => {
-      const collapsed = sidebarEl.classList.toggle('is-collapsed');
-      btnToggleSidebar.textContent = collapsed ? '▶ 展開工具列' : '◀ 收合工具列';
-    });
+    if (btnToggleSidebar && sidebarEl) {
+      btnToggleSidebar.addEventListener('click', () => {
+        if (IS_IPAD) {
+          sidebarEl.classList.toggle('is-drawer-open');
+          document.body.classList.toggle('ipad-drawer-open', sidebarEl.classList.contains('is-drawer-open'));
+          return;
+        }
+        const collapsed = sidebarEl.classList.toggle('is-collapsed');
+        btnToggleSidebar.textContent = collapsed ? '▶ 展開工具列' : '◀ 收合工具列';
+      });
+    }
 
     // Drum Modal Events
     drumGridWrap.addEventListener('click', (e) => {
@@ -4149,10 +4438,12 @@
         renderDrumSequencer();
       });
     });
-    btnPreviewDrumModal.addEventListener('click', () => {
-      audio.ensureContext();
-      audio.previewDrumPattern(draftDrumPattern, store.state.song.tempo);
-    });
+    if (btnPreviewDrumModal) {
+      btnPreviewDrumModal.addEventListener('click', () => {
+        audio.ensureContext();
+        audio.previewDrumPattern(draftDrumPattern, store.state.song.tempo);
+      });
+    }
     btnSaveDrum.addEventListener('click', () => {
       if (editingDrumTargetId) {
         const patch = { drumPattern: JSON.parse(JSON.stringify(draftDrumPattern)) };
@@ -4211,7 +4502,7 @@
         renderMelodyRoll();
         if (noteToken !== '-' && noteToken !== '0') {
           const target = store.getActivePage().elements.find((x) => x.id === editingMelodyTargetId);
-          const inst = BandChart.Audio.normalizeInstrumentKind(target?.text) || 'piano';
+          const inst = normInstKind(target?.text) || 'piano';
           audio.auditionJianpu(noteToken, store.state.song.key, inst);
         }
         return;
@@ -4237,7 +4528,7 @@
       renderMelodyRoll();
       if (draftMelodyPattern[step]) {
         const target = store.getActivePage().elements.find((x) => x.id === editingMelodyTargetId);
-        const inst = BandChart.Audio.normalizeInstrumentKind(target?.text) || 'piano';
+        const inst = normInstKind(target?.text) || 'piano';
         audio.auditionJianpu(noteToken, store.state.song.key, inst);
       }
     });
@@ -4262,22 +4553,24 @@
         renderMelodyRoll();
       });
     });
-    btnPreviewMelodyModal.addEventListener('click', () => {
-      audio.ensureContext();
-      const target = store.getActivePage().elements.find((x) => x.id === editingMelodyTargetId);
-      const inst = BandChart.Audio.normalizeInstrumentKind(target?.text) || 'piano';
-      if (draftMelodyMode === 'chord') {
-        const layout = BandChart.computePageLayout(store.state.song);
-        const barIdx = target
-          ? BandChart.findNearestBarIndexForCoords(layout, target.x, target.y)
-          : melodyReturnBarIdx ?? 0;
-        const { eighthChords } = getEighthChordsForBar(barIdx);
-        const pat = draftChordCompPattern.some(Boolean) ? draftChordCompPattern : applyChordCompPreset('sustain');
-        audio.previewChordRhythmPattern(eighthChords, pat, store.state.song.key, store.state.song.tempo, inst);
-      } else {
-        audio.previewMelodyPattern(draftMelodyPattern, store.state.song.key, store.state.song.tempo, inst);
-      }
-    });
+    if (btnPreviewMelodyModal) {
+      btnPreviewMelodyModal.addEventListener('click', () => {
+        audio.ensureContext();
+        const target = store.getActivePage().elements.find((x) => x.id === editingMelodyTargetId);
+        const inst = normInstKind(target?.text) || 'piano';
+        if (draftMelodyMode === 'chord') {
+          const layout = BandChart.computePageLayout(store.state.song);
+          const barIdx = target
+            ? BandChart.findNearestBarIndexForCoords(layout, target.x, target.y)
+            : melodyReturnBarIdx ?? 0;
+          const { eighthChords } = getEighthChordsForBar(barIdx);
+          const pat = draftChordCompPattern.some(Boolean) ? draftChordCompPattern : applyChordCompPreset('sustain');
+          audio.previewChordRhythmPattern(eighthChords, pat, store.state.song.key, store.state.song.tempo, inst);
+        } else {
+          audio.previewMelodyPattern(draftMelodyPattern, store.state.song.key, store.state.song.tempo, inst);
+        }
+      });
+    }
     btnSaveMelody.addEventListener('click', () => {
       if (editingMelodyTargetId) {
         if (draftMelodyMode === 'chord') {
@@ -4303,21 +4596,25 @@
     btnCloseMelody.addEventListener('click', closeMelodyModal);
 
     // Bar Hub Modal Events
-    btnBarHubPreview.addEventListener('click', async () => {
-      if (activeBarHubIdx === null) return;
-      audio.ensureContext();
-      await audio.playPage(store.getActivePage(), store.state.song, {
-        instrument: selPreviewInst.value,
-        withDrums: chkPreviewDrums.checked,
-        withMetronome: chkMetronome.checked,
-        startBarIndex: activeBarHubIdx,
+    if (btnBarHubPreview) {
+      btnBarHubPreview.addEventListener('click', async () => {
+        if (activeBarHubIdx === null) return;
+        audio.ensureContext();
+        await audio.playPage(store.getActivePage(), store.state.song, {
+          instrument: selPreviewInst ? selPreviewInst.value : 'auto',
+          withDrums: chkPreviewDrums ? chkPreviewDrums.checked : false,
+          withMetronome: chkMetronome ? chkMetronome.checked : false,
+          startBarIndex: activeBarHubIdx,
+        });
       });
-    });
-    btnBarHubStart.addEventListener('click', () => {
-      if (activeBarHubIdx === null) return;
-      editor.setStartBarIndex(activeBarHubIdx);
-      showToast(`已設定播放起點：第 ${activeBarHubIdx + 1} 小節`);
-    });
+    }
+    if (btnBarHubStart) {
+      btnBarHubStart.addEventListener('click', () => {
+        if (activeBarHubIdx === null) return;
+        editor.setStartBarIndex(activeBarHubIdx);
+        showToast(`已設定播放起點：第 ${activeBarHubIdx + 1} 小節`);
+      });
+    }
     btnBarHubBandIn.addEventListener('click', () => {
       if (activeBarHubIdx === null) return;
       placeInstrumentCueInBar(activeBarHubIdx, 'Band In', '#047857', 'band-in');
@@ -4429,13 +4726,13 @@
     });
 
     // Collapsible Right Panel & Bottom Dock Toggles + Panel Resizers
-    btnToggleRightPanel.addEventListener('click', () => setRightPanelCollapsed(true));
-    btnExpandRightRail.addEventListener('click', () => setRightPanelCollapsed(false));
-    btnToggleRightTop.addEventListener('click', () => setRightPanelCollapsed(!rightPanelCollapsed));
-    btnToggleBottomDock.addEventListener('click', () => setBottomDockCollapsed(!bottomDockCollapsed));
-    btnToggleBottomTop.addEventListener('click', () => setBottomDockCollapsed(!bottomDockCollapsed));
-    setRightPanelCollapsed(false);
-    setBottomDockCollapsed(false);
+    btnToggleRightPanel?.addEventListener('click', () => setRightPanelCollapsed(true));
+    btnExpandRightRail?.addEventListener('click', () => setRightPanelCollapsed(false));
+    btnToggleRightTop?.addEventListener('click', () => setRightPanelCollapsed(!rightPanelCollapsed));
+    btnToggleBottomDock?.addEventListener('click', () => setBottomDockCollapsed(!bottomDockCollapsed));
+    btnToggleBottomTop?.addEventListener('click', () => setBottomDockCollapsed(!bottomDockCollapsed));
+    setRightPanelCollapsed(IS_IPAD);
+    setBottomDockCollapsed(IS_IPAD);
 
     if (selDrumKit) {
       selDrumKit.addEventListener('change', () => setDrumSoundMode(selDrumKit.value));
@@ -4447,6 +4744,7 @@
     }
 
     (function initPanelResizers() {
+      if (IS_IPAD) return;
       const STORAGE_PANEL_SIZES_KEY = 'bandChartMaker.panelSizes.v1';
       try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_PANEL_SIZES_KEY) || 'null');
@@ -4579,13 +4877,15 @@
         renderChordRhythmRoll();
       });
     });
-    btnPreviewChordRhythm.addEventListener('click', () => {
-      audio.ensureContext();
-      const eighthChords = crChordInputs.map((inp) => (inp ? inp.value.trim() : ''));
-      const anyHit = draftChordRhythm.some(Boolean);
-      const pat = anyHit ? draftChordRhythm : applyChordRhythmPreset('quarters');
-      audio.previewChordRhythmPattern(eighthChords, pat, store.state.song.key, store.state.song.tempo, selPreviewInst.value);
-    });
+    if (btnPreviewChordRhythm) {
+      btnPreviewChordRhythm.addEventListener('click', () => {
+        audio.ensureContext();
+        const eighthChords = crChordInputs.map((inp) => (inp ? inp.value.trim() : ''));
+        const anyHit = draftChordRhythm.some(Boolean);
+        const pat = anyHit ? draftChordRhythm : applyChordRhythmPreset('quarters');
+        audio.previewChordRhythmPattern(eighthChords, pat, store.state.song.key, store.state.song.tempo, selPreviewInst ? selPreviewInst.value : 'auto');
+      });
+    }
     btnSaveChordRhythm.addEventListener('click', () => {
       if (editingChordRhythmBarIdx !== null) {
         const anyHit = draftChordRhythm.some(Boolean);
@@ -4799,23 +5099,25 @@
     });
     topTempo.addEventListener('input', (e) => store.setSongField('tempo', e.target.value));
 
-    btnTapTempo.addEventListener('click', () => {
-      const now = performance.now();
-      if (tapTimes.length > 0 && now - tapTimes[tapTimes.length - 1] > 2000) {
-        tapTimes = [];
-      }
-      tapTimes.push(now);
-      if (tapTimes.length > 8) tapTimes.shift();
-      if (tapTimes.length >= 2) {
-        let sum = 0;
-        for (let i = 1; i < tapTimes.length; i++) sum += tapTimes[i] - tapTimes[i - 1];
-        const avgMs = sum / (tapTimes.length - 1);
-        const bpm = Math.round(60000 / avgMs);
-        if (bpm >= 25 && bpm <= 320) {
-          store.setSongField('tempo', String(bpm));
+    if (btnTapTempo) {
+      btnTapTempo.addEventListener('click', () => {
+        const now = performance.now();
+        if (tapTimes.length > 0 && now - tapTimes[tapTimes.length - 1] > 2000) {
+          tapTimes = [];
         }
-      }
-    });
+        tapTimes.push(now);
+        if (tapTimes.length > 8) tapTimes.shift();
+        if (tapTimes.length >= 2) {
+          let sum = 0;
+          for (let i = 1; i < tapTimes.length; i++) sum += tapTimes[i] - tapTimes[i - 1];
+          const avgMs = sum / (tapTimes.length - 1);
+          const bpm = Math.round(60000 / avgMs);
+          if (bpm >= 25 && bpm <= 320) {
+            store.setSongField('tempo', String(bpm));
+          }
+        }
+      });
+    }
 
     btnUndo.addEventListener('click', () => store.undo());
     btnRedo.addEventListener('click', () => store.redo());
@@ -4876,9 +5178,15 @@
       btn.addEventListener('click', () => {
         armedKey = null;
         if (btn.dataset.mode === 'note-input') {
+          if (IS_IPAD) setBottomDockCollapsed(true);
           enterMuseScoreModeAtBar();
         } else {
           editor.setToolMode(btn.dataset.mode);
+          if (IS_IPAD && ['pen', 'highlighter', 'eraser', 'pan'].includes(btn.dataset.mode)) {
+            setBottomDockCollapsed(true);
+            sidebarEl?.classList.remove('is-drawer-open');
+            document.body.classList.remove('ipad-drawer-open');
+          }
         }
       });
     });
@@ -5272,6 +5580,7 @@
       if (isEditingInput) return;
 
       if (e.code === 'Space') {
+        if (IS_IPAD || !btnPlayPreview) return;
         e.preventDefault();
         btnPlayPreview.click();
         return;
@@ -5601,7 +5910,7 @@
             const delta = e.key === 'ArrowUp' ? 1 : -1;
             const nextText = BandChart.SVG.stepJianpuToken(singleSel.text, delta, e.shiftKey);
             store.updateElement(singleSel.id, { text: nextText });
-            audio.auditionJianpu(nextText, store.state.song.key, selPreviewInst.value);
+            audio.auditionJianpu(nextText, store.state.song.key, selPreviewInst ? selPreviewInst.value : 'auto');
             return;
           }
           if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {

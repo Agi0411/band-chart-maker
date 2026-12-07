@@ -317,7 +317,8 @@
       }
       case 'instrument': {
         const txt = String(el.text || 'Pad');
-        const isDrum = BandChart.Audio?.normalizeInstrumentKind(txt) === 'drum';
+        const normKind = BandChart.normalizeInstrumentKind || BandChart.Audio?.normalizeInstrumentKind;
+        const isDrum = normKind?.(txt) === 'drum';
         const hasDrumNotation =
           isDrum && el.showDrumNotation !== false && BandChart.SVG?.hasAnyDrumHit?.(el.drumPattern);
         const hasZhuozhuo =
@@ -988,6 +989,11 @@
         this.startBarEl.style.width = `${bObj.width}px`;
         this.startBarEl.style.height = `${bObj.height}px`;
       }
+      if (BandChart.IS_IPAD) {
+        this.startBarEl.classList.add('hidden');
+        this.onStartBarChange?.(idx);
+        return;
+      }
       this.startBarEl.classList.toggle('hidden', idx === 0 && !this.explicitStartSelected);
       this.onStartBarChange?.(idx);
     }
@@ -1624,6 +1630,7 @@
                 this.activeBarIndex = barIdx;
                 this.renderBarSelection();
                 this.setStartBarIndex(barIdx, true);
+                this.onBarTap?.(barIdx);
                 this.onStateNotify?.();
               }
             }
@@ -1673,6 +1680,7 @@
               this.activeBarIndex = barIdx;
               this.renderBarSelection();
               this.setStartBarIndex(barIdx, true);
+              this.onBarTap?.(barIdx);
               this.onStateNotify?.();
             }
           }

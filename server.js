@@ -19,7 +19,8 @@ const MIME_TYPES = {
 
 const server = http.createServer((req, res) => {
   const cleanUrl = (req.url || '/').split('?')[0];
-  let filePath = path.join(ROOT, cleanUrl === '/' ? 'index.html' : cleanUrl);
+  let mapped = cleanUrl === '/' ? 'index.html' : cleanUrl === '/ipad' ? 'ipad.html' : cleanUrl;
+  let filePath = path.join(ROOT, mapped);
   if (!filePath.startsWith(ROOT)) {
     res.writeHead(403);
     res.end('Forbidden');

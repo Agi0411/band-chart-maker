@@ -1018,6 +1018,22 @@
     return { closeMenu, updateValidationVisual };
   }
 
+  function normalizeInstrumentKind(label) {
+    let s = String(label || '').trim().toLowerCase();
+    s = s.replace(/\s+(in|only|out)$/i, '').trim();
+    if (s === 'roll cymbal' || s === 'rc') return 'roll-cymbal';
+    if (s === 'crossstick' || s === 'cross stick' || /^dr(\b|\s*:)/.test(s) || s.includes('drum')) return 'drum';
+    if (s === 'bs' || s === 'ba' || s.includes('bass')) return 'bass';
+    if (s === 'pi' || s.includes('piano')) return 'piano';
+    if (s === 'kb' || s.includes('key')) return 'kb';
+    if (s === 'pd' || s.includes('pad')) return 'pad';
+    if (s === 'ag' || s.includes('acoustic')) return 'ag';
+    if (s === 'eg' || s.includes('electric')) return 'eg';
+    return null;
+  }
+
+  BandChart.normalizeInstrumentKind = normalizeInstrumentKind;
+
   BandChart.ChordUI = {
     attachChordAutocomplete,
     closeActiveChordMenu,
